@@ -27,7 +27,7 @@
     "hypertable"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "bin": {
     "timescale-drizzle": "./dist/cli.js"
@@ -83,7 +83,7 @@
     "@systemfsoftware/effect-readiness": "^1.1.4",
     "@systemfsoftware/oxlint-config-recommended": "^8.0.3",
     "@systemfsoftware/vitest": "^4.1.3",
-    "@types/node": "^22.19.1",
+    "@types/node": "^26",
     "@types/pg": "^8.15.6",
     "drizzle-kit": "1.0.0-rc.6",
     "drizzle-orm": "1.0.0-rc.6",

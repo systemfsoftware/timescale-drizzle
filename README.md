@@ -120,7 +120,7 @@ npm install @systemfsoftware/timescale-drizzle
 
 You need:
 
-- Node.js 20.19 or newer. CI runs on Node.js 22 and 24.
+- Node.js `^22.12.0`, `^24.0.0` or `>=26.0.0`. CI runs on Node.js 26.
 - `drizzle-orm` 1.0.0-rc.6 or newer, as a peer dependency. Drizzle 0.x is not supported.
 - `drizzle-kit` 1.0.0-rc.6 or newer, optional, needed only to apply migrations.
 - PostgreSQL 14 or newer. CI tests PostgreSQL 17.
