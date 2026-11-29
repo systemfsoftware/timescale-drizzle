@@ -1648,6 +1648,18 @@ type HypertableOrderInput =
   | string
   | { column: AnyPgColumn | string; direction?: 'asc' | 'desc'; nulls?: 'first' | 'last' }
 
+type BoundedRetentionConfig = {
+  dropAfter?: string
+  dropCreatedBefore?: string
+  scheduleInterval?: string
+  initialStart?: string
+  timezone?: string
+}
+
+type HypertableRetentionOptions =
+  | { retention?: BoundedRetentionConfig; expectedHistory?: undefined }
+  | { retention: 'unbounded'; expectedHistory?: string }
+
 type DrizzleHypertableConfig<TTable extends PgTable, TTime extends ColumnOf<TTable> = ColumnOf<TTable>> = {
   timeColumn: TTime
   chunkTimeInterval?: string
@@ -1670,16 +1682,6 @@ type DrizzleHypertableConfig<TTable extends PgTable, TTime extends ColumnOf<TTab
       columns: readonly TTable['_']['columns'][keyof TTable['_']['columns']][]
     }[]
   }
-  retention?:
-    | {
-      dropAfter?: string
-      dropCreatedBefore?: string
-      scheduleInterval?: string
-      initialStart?: string
-      timezone?: string
-    }
-    | 'unbounded'
-  expectedHistory?: string
   columnstorePolicy?: {
     after?: string
     createdBefore?: string
@@ -1688,7 +1690,7 @@ type DrizzleHypertableConfig<TTable extends PgTable, TTime extends ColumnOf<TTab
     timezone?: string
   }
   reorder?: string
-}
+} & HypertableRetentionOptions
 
 type NameHypertableConfig = {
   timeColumn: string
@@ -1702,16 +1704,6 @@ type NameHypertableConfig = {
     orderBy?: readonly (string | { column: string; direction?: 'asc' | 'desc'; nulls?: 'first' | 'last' })[]
     sparseIndex?: readonly { type: 'bloom' | 'minmax'; columns: readonly string[] }[]
   }
-  retention?:
-    | {
-      dropAfter?: string
-      dropCreatedBefore?: string
-      scheduleInterval?: string
-      initialStart?: string
-      timezone?: string
-    }
-    | 'unbounded'
-  expectedHistory?: string
   columnstorePolicy?: {
     after?: string
     createdBefore?: string
@@ -1720,7 +1712,7 @@ type NameHypertableConfig = {
     timezone?: string
   }
   reorder?: string
-}
+} & HypertableRetentionOptions
 
 /**
  * Turn the empty table drizzle-kit created into a TimescaleDB hypertable.
