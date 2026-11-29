@@ -1,5 +1,12 @@
 import { pathToFileURL } from 'node:url'
-import { blocking, chunkCountFindings, DEFAULT_MAX_CHUNKS, describeFinding } from './chunk-count.js'
+import {
+  blocking,
+  chunkCountFindings,
+  continuousAggregateChunks,
+  DEFAULT_MAX_CHUNKS,
+  describeFinding,
+  hypertableChunks,
+} from './chunk-count.js'
 import { PgExtrasError } from './errors.js'
 import { generate, pendingStatements } from './generate.js'
 import { loadProject } from './load.js'
@@ -58,7 +65,13 @@ async function generateCommand(options: CliOptions): Promise<number> {
 
 async function checkCommand(options: CliOptions): Promise<number> {
   const project = await loadProject(process.cwd(), options.config)
-  const findings = chunkCountFindings(project.extras.hypertables, options.maxChunks ?? DEFAULT_MAX_CHUNKS)
+  const findings = chunkCountFindings(
+    [
+      ...project.extras.hypertables.map(hypertableChunks),
+      ...project.extras.continuousAggregates.map(continuousAggregateChunks),
+    ],
+    options.maxChunks ?? DEFAULT_MAX_CHUNKS,
+  )
   for (const finding of findings) {
     const line = describeFinding(finding)
     if (blocking(finding)) console.error(line)
