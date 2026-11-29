@@ -54,7 +54,7 @@ import type { TimescaleServer } from './server.js'
 import type { PgViewDefinition } from './view.js'
 
 export const KIND = Symbol.for('timescale-drizzle.kind')
-const COMMENT = Symbol.for('timescale-drizzle.comment')
+const COMMENT = Symbol('timescale-drizzle.comment')
 const RELATION = Symbol('timescale-drizzle.relation')
 
 export type ExtrasKind =
