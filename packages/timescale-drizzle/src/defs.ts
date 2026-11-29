@@ -3,6 +3,7 @@ import {
   ColumnBuilder,
   type ColumnBuilderBase,
   getTableColumns,
+  type InferInsertModel,
   type InferSelectModel,
   is,
   SQL,
@@ -331,7 +332,18 @@ export type HypertableReads<TTable extends PgTable, TTime extends AnyPgColumn> =
     options?: LatestOptions<TTable['_']['columns']>,
   ): Promise<Latest<InferSelectModel<TTable>>>
   unsafeUnbounded(): TTable
+  insert<TDb extends TableWriter<TTable>>(db: TDb, values: InsertValues<TTable>): ReturnType<TDb['insert']>
+  update<TDb extends TableWriter<TTable>>(db: TDb): ReturnType<TDb['update']>
+  delete<TDb extends TableWriter<TTable>>(db: TDb): ReturnType<TDb['delete']>
 }
+
+type TableWriter<TTable extends PgTable> = {
+  insert(table: TTable): { values(values: never): unknown }
+  update(table: TTable): unknown
+  delete(table: TTable): unknown
+}
+
+type InsertValues<TTable extends PgTable> = InferInsertModel<TTable>
 
 /**
  * A TimescaleDB hypertable that `generate` creates from a drizzle-kit table.
@@ -1822,6 +1834,9 @@ function attachHypertableReads(
       value: (db: AnyPgDatabase, options?: LatestOptions<Record<string, PgColumn>>) => latestRow(db, read, options),
     },
     unsafeUnbounded: { value: () => table },
+    insert: { value: (db: TableWriter<PgTable>, values: never) => db.insert(table).values(values) },
+    update: { value: (db: TableWriter<PgTable>) => db.update(table) },
+    delete: { value: (db: TableWriter<PgTable>) => db.delete(table) },
   })
 }
 
