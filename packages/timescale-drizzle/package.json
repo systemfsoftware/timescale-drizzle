@@ -45,6 +45,16 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./drizzle-kit": {
+      "import": {
+        "types": "./dist/drizzle-kit.d.ts",
+        "default": "./dist/drizzle-kit.js"
+      },
+      "require": {
+        "types": "./dist/drizzle-kit.d.cts",
+        "default": "./dist/drizzle-kit.cjs"
+      }
     }
   },
   "files": [
