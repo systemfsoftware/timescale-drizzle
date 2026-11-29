@@ -25,6 +25,8 @@ export type BoundedSource = Parameters<ReturnType<QueryBuilder['select']>['from'
 
 const DEFAULT_CHUNK_INTERVAL = '7 days'
 const DEFAULT_MAX_LOOKBACK_CHUNKS = 64
+const MAX_LOOKBACK_CHUNKS = 100_000
+const MIN_CHUNK_INTERVAL_MS = 1
 const WIDENING_FACTOR = 4
 const CLOCK_SKEW_MS = 60_000
 const FIRST_PROBE_INTERVALS = 2
@@ -122,12 +124,13 @@ export function probeWindows(
   maxLookbackChunks: number,
 ): { from: Date; to: Date }[] {
   const reach = chunkIntervalMs * maxLookbackChunks
-  const origin = until.getTime() - reach
+  const origin = Math.trunc(until.getTime() - reach)
   const windows: { from: Date; to: Date }[] = []
-  let to = until.getTime()
+  let to = Math.trunc(until.getTime())
   let width = chunkIntervalMs * FIRST_PROBE_INTERVALS
   while (to > origin) {
-    const from = Math.max(to - width, origin)
+    const from = Math.max(Math.trunc(to - width), origin)
+    if (from >= to) break
     windows.push({ from: new Date(from), to: new Date(to) })
     to = from
     width *= WIDENING_FACTOR
@@ -147,10 +150,13 @@ export async function latestRow<TRow>(
   options: LatestOptions<AnyWindow> | undefined,
 ): Promise<Latest<TRow>> {
   const maxLookbackChunks = options?.maxLookbackChunks ?? DEFAULT_MAX_LOOKBACK_CHUNKS
-  if (!Number.isInteger(maxLookbackChunks) || maxLookbackChunks < 1) {
-    throw new PgExtrasError('latest(): maxLookbackChunks must be a positive integer')
+  if (!Number.isInteger(maxLookbackChunks) || maxLookbackChunks < 1 || maxLookbackChunks > MAX_LOOKBACK_CHUNKS) {
+    throw new PgExtrasError(`latest(): maxLookbackChunks must be a whole number from 1 to ${MAX_LOOKBACK_CHUNKS}`)
   }
   const chunkIntervalMs = intervalMilliseconds(read.chunkInterval ?? DEFAULT_CHUNK_INTERVAL)
+  if (chunkIntervalMs < MIN_CHUNK_INTERVAL_MS) {
+    throw new PgExtrasError(`latest(): the chunk interval must be at least ${MIN_CHUNK_INTERVAL_MS} millisecond`)
+  }
   const until = options?.until ?? new Date(Date.now() + CLOCK_SKEW_MS)
   if (!Number.isFinite(until.getTime()) || !Number.isFinite(until.getTime() - chunkIntervalMs * maxLookbackChunks)) {
     throw new PgExtrasError('latest(): until and maxLookbackChunks must give a finite time range')
