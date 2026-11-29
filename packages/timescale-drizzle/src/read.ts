@@ -52,13 +52,23 @@ export function intervalMilliseconds(interval: string): number {
   return total
 }
 
-function boundValue(bound: unknown, label: string): unknown {
+function dateLiteral(date: Date, columnSqlType: string): SQL {
+  const type = columnSqlType.trim().toLowerCase()
+  const iso = date.toISOString()
+  if (type === 'date') return sql.raw(`'${iso.slice(0, 10)}'::date`)
+  if (type.startsWith('timestamp') && !type.includes('with time zone')) {
+    return sql.raw(`'${iso.slice(0, 23).replace('T', ' ')}'::timestamp`)
+  }
+  return sql.raw(`'${iso}'::timestamptz`)
+}
+
+function boundValue(bound: unknown, label: string, columnSqlType: string): unknown {
   if (is(bound, Column) || is(bound, Table) || is(bound, Subquery)) {
     throw new PgExtrasError(`within(): ${label} must be a value or a sql expression, not a column or table`)
   }
   if (bound instanceof Date) {
     if (!Number.isFinite(bound.getTime())) throw new PgExtrasError(`within(): ${label} is an invalid date`)
-    return sql.raw(`'${bound.toISOString()}'::timestamptz`)
+    return dateLiteral(bound, columnSqlType)
   }
   if (typeof bound === 'number' && !Number.isFinite(bound)) {
     throw new PgExtrasError(`within(): ${label} is not a finite number`)
@@ -81,8 +91,9 @@ export function boundedSubquery<TAlias extends string>(
   alias: TAlias,
 ): SubqueryWithSelection<Record<string, PgColumn>, TAlias> {
   assertOrdered(bounds.gte, bounds.lt)
-  const from = boundValue(bounds.gte, 'gte')
-  const to = boundValue(bounds.lt, 'lt')
+  const columnSqlType = timeColumn.getSQLType()
+  const from = boundValue(bounds.gte, 'gte', columnSqlType)
+  const to = boundValue(bounds.lt, 'lt', columnSqlType)
   return new QueryBuilder()
     .select()
     .from(source)
