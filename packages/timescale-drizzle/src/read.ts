@@ -166,7 +166,9 @@ export async function latestRow<TRow>(
   if (!Number.isFinite(until.getTime()) || !Number.isFinite(until.getTime() - chunkIntervalMs * maxLookbackChunks)) {
     throw new PgExtrasError('latest(): until and maxLookbackChunks must give a finite time range')
   }
-  const windows = probeWindows(until, chunkIntervalMs, maxLookbackChunks)
+  const windows = options?.where === undefined
+    ? [{ from: new Date(Math.trunc(until.getTime() - chunkIntervalMs * maxLookbackChunks)), to: until }]
+    : probeWindows(until, chunkIntervalMs, maxLookbackChunks)
   for (const window of windows) {
     const probe = boundedSubquery(read.source, read.timeColumn, { gte: window.from, lt: window.to }, read.alias)
     const columns = probe
