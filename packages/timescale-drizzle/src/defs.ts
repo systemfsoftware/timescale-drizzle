@@ -376,6 +376,14 @@ export type ContinuousAggregateDeclaration = {
   readonly retention: HypertableRetention | null
 }
 
+type TimeDataType = 'object date' | 'string timestamp' | 'string date'
+
+export type BucketKey<TView extends PgViewLike> = {
+  [K in keyof TView['_']['selectedFields'] & string]: TView['_']['selectedFields'][K] extends AnyPgColumn
+    ? TView['_']['selectedFields'][K]['_']['dataType'] extends TimeDataType ? K : never
+    : never
+}[keyof TView['_']['selectedFields'] & string]
+
 type BucketColumn<TView extends PgViewLike, TKey extends keyof TView['_']['selectedFields']> =
   TView['_']['selectedFields'][TKey] extends AnyPgColumn ? TView['_']['selectedFields'][TKey] : AnyPgColumn
 
@@ -1832,7 +1840,7 @@ export function continuousAggregateView(aggregate: ContinuousAggregateDeclaratio
  * leaves it alone. The SELECT is the aggregate's definition; `source` records the
  * declared hypertable or aggregate it reads from for ordering and rebuild safety.
  */
-export function continuousAggregate<TView extends PgViewLike, TKey extends keyof TView['_']['selectedFields'] & string>(
+export function continuousAggregate<TView extends PgViewLike, TKey extends BucketKey<TView>>(
   view: TView,
   config: ContinuousAggregateConfig & { bucketColumn: TKey },
 ): ContinuousAggregate<TView, TKey>
@@ -1922,8 +1930,10 @@ function attachContinuousAggregateReads(
 ): void {
   const config = isPgMaterializedView(view) ? getMaterializedViewConfig(view) : getViewConfig(view as PgView)
   const bucket = (config.selectedFields as Record<string, unknown>)[bucketKey]
-  if (!is(bucket, Column)) {
-    throw new PgExtrasError(`${where}: bucketColumn must name a column of the view, for example bucketColumn: "bucket"`)
+  if (!is(bucket, Column) || !isHypertableTimeType(bucket.getSQLType())) {
+    throw new PgExtrasError(
+      `${where}: bucketColumn must name a date or timestamp column of the view, for example bucketColumn: "bucket"`,
+    )
   }
   const viewName = config.name
   Object.defineProperties(declaration, {
