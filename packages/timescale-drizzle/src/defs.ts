@@ -24,7 +24,7 @@ import {
   ManualMaterializedViewBuilder,
   ManualViewBuilder,
   MaterializedViewBuilder,
-  type PgColumn,
+  PgColumn,
   PgColumnBuilder,
   type PgEnum,
   type PgEnumObject,
@@ -43,7 +43,6 @@ import type { PgGrant } from './grant.js'
 import { assertIdentifier, normalizeType, quoteIdent } from './quote.js'
 import {
   type AnyPgDatabase,
-  type BoundedSource,
   boundedSubquery,
   type Latest,
   type LatestOptions,
@@ -1791,9 +1790,9 @@ export function hypertable(
     reorder: config.reorder === undefined ? null : readReorderIndex(config.reorder, where),
   }
   if (drizzleTable && typeof timeColumn !== 'string') {
-    attachHypertableReads(declaration, drizzleTable, timeColumn, identity.name)
+    attachHypertableReads(declaration, drizzleTable, timeColumn, identity.name, declaration.chunkTimeInterval)
   }
-  return brand(declaration, 'hypertable') as unknown as Hypertable
+  return brand(declaration, 'hypertable')
 }
 
 function attachHypertableReads(
@@ -1801,17 +1800,18 @@ function attachHypertableReads(
   table: PgTable,
   timeColumn: AnyPgColumn,
   tableName: string,
+  chunkInterval: string | null,
 ): void {
   const timeKey = Object.entries(getTableColumns(table)).find(([, column]) => column === timeColumn)?.[0]
   if (timeKey === undefined) {
     throw new PgExtrasError(`hypertable(${tableName}): timeColumn is not a column of the table`)
   }
   const read = {
-    source: table as BoundedSource,
-    timeColumn: timeColumn as PgColumn,
+    source: table,
+    timeColumn,
     timeKey,
     alias: tableName,
-    chunkInterval: (declaration as HypertableDeclaration).chunkTimeInterval,
+    chunkInterval,
   }
   Object.defineProperties(declaration, {
     within: {
@@ -1819,7 +1819,7 @@ function attachHypertableReads(
         boundedSubquery(read.source, read.timeColumn, bounds, options?.as ?? tableName),
     },
     latest: {
-      value: (db: AnyPgDatabase, options?: LatestOptions<never>) => latestRow(db, read, options as never),
+      value: (db: AnyPgDatabase, options?: LatestOptions<Record<string, PgColumn>>) => latestRow(db, read, options),
     },
     unsafeUnbounded: { value: () => table },
   })
@@ -1919,7 +1919,7 @@ export function continuousAggregate(
   if (view && config.bucketColumn !== undefined) {
     attachContinuousAggregateReads(declaration, view, config.bucketColumn, where)
   }
-  return brand(declaration, 'continuousAggregate') as unknown as ContinuousAggregate
+  return brand(declaration, 'continuousAggregate')
 }
 
 function attachContinuousAggregateReads(
@@ -1928,9 +1928,9 @@ function attachContinuousAggregateReads(
   bucketKey: string,
   where: string,
 ): void {
-  const config = isPgMaterializedView(view) ? getMaterializedViewConfig(view) : getViewConfig(view as PgView)
-  const bucket = (config.selectedFields as Record<string, unknown>)[bucketKey]
-  if (!is(bucket, Column) || !isHypertableTimeType(bucket.getSQLType())) {
+  const config = isPgMaterializedView(view) ? getMaterializedViewConfig(view) : getViewConfig(view)
+  const bucket = config.selectedFields[bucketKey]
+  if (!is(bucket, PgColumn) || !isHypertableTimeType(bucket.getSQLType())) {
     throw new PgExtrasError(
       `${where}: bucketColumn must name a date or timestamp column of the view, for example bucketColumn: "bucket"`,
     )
@@ -1939,7 +1939,7 @@ function attachContinuousAggregateReads(
   Object.defineProperties(declaration, {
     within: {
       value: (bounds: { gte: unknown; lt: unknown }, options?: { as?: string }) =>
-        boundedSubquery(view as BoundedSource, bucket as PgColumn, bounds, options?.as ?? viewName),
+        boundedSubquery(view, bucket, bounds, options?.as ?? viewName),
     },
     unsafeUnbounded: { value: () => view },
   })

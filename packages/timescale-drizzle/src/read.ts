@@ -103,7 +103,7 @@ export function boundedSubquery<TAlias extends string>(
     .select()
     .from(source)
     .where(and(gte(timeColumn, from), lt(timeColumn, to)))
-    .as(alias) as unknown as SubqueryWithSelection<Record<string, PgColumn>, TAlias>
+    .as(alias) as SubqueryWithSelection<Record<string, PgColumn>, TAlias>
 }
 
 type ProbeDatabase = {
@@ -164,9 +164,9 @@ export async function latestRow<TRow>(
   const windows = probeWindows(until, chunkIntervalMs, maxLookbackChunks)
   for (const window of windows) {
     const probe = boundedSubquery(read.source, read.timeColumn, { gte: window.from, lt: window.to }, read.alias)
-    const columns = probe as unknown as AnyWindow
+    const columns = probe
     const filter = options?.where?.(columns)
-    const rows = await (db as unknown as ProbeDatabase)
+    const rows = await (db as ProbeDatabase)
       .select()
       .from(probe)
       .where(filter)
