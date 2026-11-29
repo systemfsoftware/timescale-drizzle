@@ -63,6 +63,9 @@ function dateLiteral(date: Date, columnSqlType: string): SQL {
 }
 
 function boundValue(bound: unknown, label: string, columnSqlType: string): unknown {
+  if (bound === undefined || bound === null) {
+    throw new PgExtrasError(`within(): ${label} must be a value, not ${bound === null ? 'null' : 'undefined'}`)
+  }
   if (is(bound, Column) || is(bound, Table) || is(bound, Subquery)) {
     throw new PgExtrasError(`within(): ${label} must be a value or a sql expression, not a column or table`)
   }
