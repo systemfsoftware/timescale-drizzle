@@ -1,4 +1,4 @@
-import type { ContinuousAggregateDeclaration, HypertableDeclaration, HypertableRetention } from './defs.js'
+import type { ContinuousAggregateDeclaration, HypertableDeclaration } from './defs.js'
 import { hypertableRelation, tableIdentity } from './defs.js'
 import { PgExtrasError } from './errors.js'
 import { intervalMilliseconds } from './read.js'
@@ -6,21 +6,36 @@ import { intervalMilliseconds } from './read.js'
 export const DEFAULT_MAX_CHUNKS = 500
 const DEFAULT_CHUNK_INTERVAL = '7 days'
 
+export type ChunkRetention =
+  | { readonly kind: 'retained'; readonly span: string }
+  | { readonly kind: 'unbounded'; readonly expectedHistory: string | null }
+  | { readonly kind: 'undeclared'; readonly blocking: true; readonly unboundedDeclarable: true }
+  | { readonly kind: 'undeclared'; readonly blocking: false; readonly unboundedDeclarable: false }
+
 export type ChunkedTable = {
   readonly table: string
   readonly chunkTimeInterval: string | null
   readonly numberPartitions: number | null
-  readonly retention: HypertableRetention | null
-  readonly unboundedRetention: boolean
-  readonly expectedHistory: string | null
-  readonly unboundedDeclarable: boolean
+  readonly retention: ChunkRetention
 }
 
 export type ChunkCountFinding =
   | { readonly kind: 'tooManyChunks'; readonly table: string; readonly chunks: number; readonly max: number }
-  | { readonly kind: 'noRetention'; readonly table: string; readonly unboundedDeclarable: boolean }
+  | {
+    readonly kind: 'noRetention'
+    readonly table: string
+    readonly blocking: boolean
+    readonly unboundedDeclarable: boolean
+  }
   | { readonly kind: 'unboundedTooLong'; readonly table: string; readonly chunks: number; readonly max: number }
   | { readonly kind: 'unboundedUnknown'; readonly table: string }
+
+function hypertableRetention(hypertable: HypertableDeclaration): ChunkRetention {
+  const span = hypertable.retention?.dropAfter ?? hypertable.retention?.dropCreatedBefore ?? null
+  if (span !== null) return { kind: 'retained', span }
+  if (hypertable.unboundedRetention) return { kind: 'unbounded', expectedHistory: hypertable.expectedHistory }
+  return { kind: 'undeclared', blocking: true, unboundedDeclarable: true }
+}
 
 export function hypertableChunks(hypertable: HypertableDeclaration): ChunkedTable {
   const identity = tableIdentity(hypertableRelation(hypertable))
@@ -28,22 +43,19 @@ export function hypertableChunks(hypertable: HypertableDeclaration): ChunkedTabl
     table: `${identity.schema}.${identity.name}`,
     chunkTimeInterval: hypertable.chunkTimeInterval,
     numberPartitions: hypertable.numberPartitions,
-    retention: hypertable.retention,
-    unboundedRetention: hypertable.unboundedRetention,
-    expectedHistory: hypertable.expectedHistory,
-    unboundedDeclarable: true,
+    retention: hypertableRetention(hypertable),
   }
 }
 
 export function continuousAggregateChunks(aggregate: ContinuousAggregateDeclaration): ChunkedTable {
+  const span = aggregate.retention?.dropAfter ?? null
   return {
     table: `${aggregate.schema}.${aggregate.name}`,
     chunkTimeInterval: aggregate.chunkInterval,
     numberPartitions: null,
-    retention: aggregate.retention,
-    unboundedRetention: false,
-    expectedHistory: null,
-    unboundedDeclarable: false,
+    retention: span === null
+      ? { kind: 'undeclared', blocking: false, unboundedDeclarable: false }
+      : { kind: 'retained', span },
   }
 }
 
@@ -60,17 +72,30 @@ export function chunkCountFindings(tables: readonly ChunkedTable[], maxChunks: n
   }
   const findings: ChunkCountFinding[] = []
   for (const table of tables) {
-    const retained = table.retention?.dropAfter ?? table.retention?.dropCreatedBefore ?? null
-    if (retained !== null) {
-      const chunks = chunksOver(retained, table)
-      if (chunks > maxChunks) findings.push({ kind: 'tooManyChunks', table: table.table, chunks, max: maxChunks })
-    } else if (!table.unboundedRetention) {
-      findings.push({ kind: 'noRetention', table: table.table, unboundedDeclarable: table.unboundedDeclarable })
-    } else if (table.expectedHistory === null) {
-      findings.push({ kind: 'unboundedUnknown', table: table.table })
-    } else {
-      const chunks = chunksOver(table.expectedHistory, table)
-      if (chunks > maxChunks) findings.push({ kind: 'unboundedTooLong', table: table.table, chunks, max: maxChunks })
+    const retention = table.retention
+    switch (retention.kind) {
+      case 'retained': {
+        const chunks = chunksOver(retention.span, table)
+        if (chunks > maxChunks) findings.push({ kind: 'tooManyChunks', table: table.table, chunks, max: maxChunks })
+        break
+      }
+      case 'unbounded': {
+        if (retention.expectedHistory === null) {
+          findings.push({ kind: 'unboundedUnknown', table: table.table })
+          break
+        }
+        const chunks = chunksOver(retention.expectedHistory, table)
+        if (chunks > maxChunks) findings.push({ kind: 'unboundedTooLong', table: table.table, chunks, max: maxChunks })
+        break
+      }
+      case 'undeclared':
+        findings.push({
+          kind: 'noRetention',
+          table: table.table,
+          blocking: retention.blocking,
+          unboundedDeclarable: retention.unboundedDeclarable,
+        })
+        break
     }
   }
   return findings
@@ -92,5 +117,13 @@ export function describeFinding(finding: ChunkCountFinding): string {
 }
 
 export function blocking(finding: ChunkCountFinding): boolean {
-  return finding.kind !== 'unboundedUnknown'
+  switch (finding.kind) {
+    case 'noRetention':
+      return finding.blocking
+    case 'unboundedUnknown':
+      return false
+    case 'tooManyChunks':
+    case 'unboundedTooLong':
+      return true
+  }
 }
