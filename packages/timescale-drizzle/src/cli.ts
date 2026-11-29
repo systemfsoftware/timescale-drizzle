@@ -26,7 +26,7 @@ export async function run(argv: readonly string[]): Promise<number> {
   }
   let options: CliOptions
   try {
-    options = parseArgs(rest)
+    options = parseArgs(command, rest)
   } catch (error) {
     return fail(error)
   }
@@ -87,7 +87,7 @@ async function checkCommand(options: CliOptions): Promise<number> {
   return 0
 }
 
-function parseArgs(args: readonly string[]): CliOptions {
+function parseArgs(command: string, args: readonly string[]): CliOptions {
   const options: CliOptions = {}
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
@@ -108,6 +108,7 @@ function parseArgs(args: readonly string[]): CliOptions {
       continue
     }
     if (arg === '--max-chunks') {
+      if (command !== 'check') throw new PgExtrasError(`--max-chunks applies only to check, not ${command}`)
       const value = Number(args[++i])
       if (!Number.isInteger(value) || value < 1) throw new PgExtrasError('--max-chunks needs a positive whole number')
       options.maxChunks = value
