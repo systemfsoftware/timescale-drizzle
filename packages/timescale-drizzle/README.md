@@ -495,6 +495,23 @@ An aggregate declared without `bucketColumn`, or by name, has no `within`.
 
 A later `drizzle-kit generate` still diffs your tables and reports no schema changes. `_pg-extras.json` from 0.4.0 still loads. Hypertable keys are added the next time a migration is written.
 
+### Writing a hypertable without its table
+
+`hypertable.insert(db, values)`, `hypertable.update(db)` and `hypertable.delete(db)` write through the same table the reads use, so application code never imports the Drizzle table. Keep the table out of the application schema module, and point drizzle-kit at a separate file that re-exports it:
+
+```ts
+// schema/metrics.ts (application code exports the hypertable only)
+export const metricsHypertable = hypertable(metricsTable, { timeColumn: 'time', chunkTimeInterval: '1 day' })
+
+// schema/metrics.drizzle-kit.ts (drizzle.config points here)
+import { hypertableTable } from '@systemfsoftware/timescale-drizzle/drizzle-kit'
+import { metricsHypertable } from './metrics'
+
+export const metrics = hypertableTable(metricsHypertable)
+```
+
+Writes go through the hypertable: `await metricsHypertable.insert(db, { time, symbol, v })`.
+
 ### Server Settings for Background Jobs
 
 Every policy above runs as a TimescaleDB background job, and each running job takes one of Postgres's background worker slots (`max_worker_processes`, 8 by default). The TimescaleDB launcher, one scheduler per database and parallel query workers draw from the same slots. A job that finds none free is recorded in `timescaledb_information.job_history` as `failed to start`, not as an error, so an undersized pool stops every policy without a failing statement.
