@@ -1,0 +1,7 @@
+{
+  "propertyTestModules": [],
+  "integrationModules": ["@systemfsoftware/effect-gherkin-spec"],
+  "integrationPath": "(\\.integration\\.(test|spec)\\.tsx?$)|((^|/)(integration|e2e)/)",
+  "citations": {},
+  "exclude": []
+}
