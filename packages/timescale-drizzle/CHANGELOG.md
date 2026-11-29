@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0
+
+`engines.node` is now `^22.12.0 || ^24.0.0 || >=26.0.0`. Node.js 20, 21, 23 and 25, and Node.js 22.0 through 22.11, are no longer listed as supported.
+
 ## 0.12.0
 
 Add a runtime query-expression surface, re-exported from the package root, so consumers compose typed SQL fragments instead of raw `sql` templates: `greatest`, `least`, `coalesce`, `concat`, `concatWs`, `jsonbBuildObject` / `jsonbGet` / `jsonbText` / `jsonbArrayElements(Text)`, `interval`, `now`, `addInterval` / `subInterval`, `makeInterval`, `isDistinctFrom` (scalar and row tuple), `epochSeconds` / `epochMs`, `rowNumber`, `rowKey`, `excluded`, and `onConflictUpdateChanged`. The module's only external imports are `drizzle-orm` and `drizzle-orm/pg-core`, with no Node built-ins and no DDL or migration modules.
