@@ -57,7 +57,7 @@ function dateLiteral(date: Date, columnSqlType: string): SQL {
   const iso = date.toISOString()
   if (type === 'date') return sql.raw(`'${iso.slice(0, 10)}'::date`)
   if (type.startsWith('timestamp') && !type.includes('with time zone')) {
-    return sql.raw(`'${iso.slice(0, 23).replace('T', ' ')}'::timestamp`)
+    return sql.raw(`'${iso.slice(0, -1).replace('T', ' ')}'::timestamp`)
   }
   return sql.raw(`'${iso}'::timestamptz`)
 }
