@@ -43,14 +43,19 @@ const UNIT_MS: Record<string, number> = {
   year: 365 * 86_400_000,
 }
 
+const INTERVAL_PART = /(\d+(?:\.\d+)?)\s+([a-z]+)/gi
+const INTERVAL_FORM = /^\s*(?:\d+(?:\.\d+)?\s+[a-z]+\s*)+$/i
+
 export function intervalMilliseconds(interval: string): number {
+  if (!INTERVAL_FORM.test(interval)) throw new PgExtrasError(`Cannot read interval "${interval}"`)
   let total = 0
-  for (const part of interval.matchAll(/(\d+(?:\.\d+)?)\s+([a-z]+?)s?(?=\s|$)/gi)) {
-    const unit = UNIT_MS[part[2]!.toLowerCase()]
-    if (unit === undefined) throw new PgExtrasError(`Cannot read interval "${interval}"`)
-    total += Number(part[1]) * unit
+  for (const part of interval.matchAll(INTERVAL_PART)) {
+    const word = part[2]!.toLowerCase()
+    const unitName = Object.hasOwn(UNIT_MS, word) ? word : word.replace(/s$/, '')
+    if (!Object.hasOwn(UNIT_MS, unitName)) throw new PgExtrasError(`Cannot read interval "${interval}"`)
+    total += Number(part[1]) * UNIT_MS[unitName]!
   }
-  if (!(total > 0)) throw new PgExtrasError(`Cannot read interval "${interval}"`)
+  if (!Number.isFinite(total) || !(total > 0)) throw new PgExtrasError(`Cannot read interval "${interval}"`)
   return total
 }
 
