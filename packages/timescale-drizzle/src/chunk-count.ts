@@ -62,7 +62,7 @@ export function continuousAggregateChunks(aggregate: ContinuousAggregateDeclarat
 function chunksOver(span: string, table: ChunkedTable): number {
   const slices = Math.ceil(
     intervalMilliseconds(span, 'upper') / intervalMilliseconds(table.chunkTimeInterval ?? DEFAULT_CHUNK_INTERVAL),
-  )
+  ) + 1
   return slices * (table.numberPartitions ?? 1)
 }
 
