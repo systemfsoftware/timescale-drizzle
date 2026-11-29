@@ -17,6 +17,8 @@ export type ChunkedTable = {
   readonly chunkTimeInterval: string | null
   readonly numberPartitions: number | null
   readonly retention: ChunkRetention
+  readonly columnstore: boolean
+  readonly compressAfter: string | null
 }
 
 export type ChunkCountFinding =
@@ -44,6 +46,8 @@ export function hypertableChunks(hypertable: HypertableDeclaration): ChunkedTabl
     chunkTimeInterval: hypertable.chunkTimeInterval,
     numberPartitions: hypertable.numberPartitions,
     retention: hypertableRetention(hypertable),
+    columnstore: hypertable.columnstore !== null,
+    compressAfter: hypertable.columnstorePolicy?.after ?? null,
   }
 }
 
@@ -53,6 +57,8 @@ export function continuousAggregateChunks(aggregate: ContinuousAggregateDeclarat
     table: `${aggregate.schema}.${aggregate.name}`,
     chunkTimeInterval: aggregate.chunkInterval,
     numberPartitions: null,
+    columnstore: aggregate.columnstore !== null,
+    compressAfter: aggregate.columnstorePolicy?.after ?? null,
     retention: span === null
       ? { kind: 'undeclared', blocking: false, unboundedDeclarable: false }
       : { kind: 'retained', span },
@@ -60,10 +66,13 @@ export function continuousAggregateChunks(aggregate: ContinuousAggregateDeclarat
 }
 
 function chunksOver(span: string, table: ChunkedTable): number {
-  const slices = Math.ceil(
-    intervalMilliseconds(span, 'upper') / intervalMilliseconds(table.chunkTimeInterval ?? DEFAULT_CHUNK_INTERVAL),
-  ) + 1
-  return slices * (table.numberPartitions ?? 1)
+  const interval = intervalMilliseconds(table.chunkTimeInterval ?? DEFAULT_CHUNK_INTERVAL)
+  const slices = Math.ceil(intervalMilliseconds(span, 'upper') / interval) + 1
+  const uncompressed = table.compressAfter === null
+    ? 0
+    : Math.ceil(intervalMilliseconds(table.compressAfter) / interval) + 1
+  const compressed = table.columnstore ? slices - Math.min(slices, uncompressed) : 0
+  return (slices + compressed) * (table.numberPartitions ?? 1)
 }
 
 export function chunkCountFindings(tables: readonly ChunkedTable[], maxChunks: number): ChunkCountFinding[] {
