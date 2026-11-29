@@ -601,17 +601,17 @@
         "nixpkgs": "nixpkgs_7"
       },
       "locked": {
-        "lastModified": 1795202863,
-        "narHash": "sha256-YlLu7acyExl4MbRKjhwQDz3kC40j88WWbFXjmOFq+Aw=",
+        "lastModified": 1795889021,
+        "narHash": "sha256-pCPNr7mzKPuRQ1LxiwPCr3WW8YThm8KY/7y/p727Db4=",
         "owner": "systemfsoftware",
         "repo": "pnpm-release-management",
-        "rev": "1caca2828ed543409ae9ce0dceb949845a617564",
+        "rev": "3da32f4fa6f01af0a9a0cdab5cc8eb5d134b2de3",
         "type": "github"
       },
       "original": {
         "owner": "systemfsoftware",
         "repo": "pnpm-release-management",
-        "rev": "1caca2828ed543409ae9ce0dceb949845a617564",
+        "rev": "3da32f4fa6f01af0a9a0cdab5cc8eb5d134b2de3",
         "type": "github"
       }
     },
