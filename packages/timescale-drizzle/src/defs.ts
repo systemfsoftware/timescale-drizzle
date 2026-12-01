@@ -26,10 +26,9 @@ import {
   ViewBuilder,
 } from 'drizzle-orm/pg-core'
 import { type Casing, columnDbName, columnTable } from './compat.js'
+import { assertIdentifier, normalizeType, quoteIdent, renderSql } from './emitter.js'
 import { PgExtrasError } from './errors.js'
 import type { PgGrant } from './grant.js'
-import { assertIdentifier, normalizeType, quoteIdent } from './quote.js'
-import { renderSql } from './render-sql.js'
 import type { TimescaleServer } from './server.js'
 import type { PgViewDefinition } from './view.js'
 

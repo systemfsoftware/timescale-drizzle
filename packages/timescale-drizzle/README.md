@@ -517,7 +517,13 @@ FROM metrics GROUP BY bucket, device_id`,
 
 ## Structured Query Builders
 
-`timeBucket(interval, column, { origin })` renders `time_bucket(interval '<n> <unit>', <column>, <origin>)`. The origin is a typed `timestamptz` literal, so the three-argument call binds to the five-parameter `time_bucket(interval, timestamptz, timezone text, origin, offset)` function through its `origin` argument. An untyped literal instead binds the `timezone text` argument and fails with `time zone "..." not recognized`. A `timestamp` or `date` column with an origin therefore resolves to the `timestamptz` overload and returns `timestamptz` buckets anchored at UTC; in a non-UTC session a one-day bucket on a `date` column can land on the previous local day. Deriving the origin literal's type from the column's SQL type is tracked separately.
+The runtime query builders are TimescaleDB-only. They take typed columns and never SQL text, and every runtime value binds as a query parameter.
+
+- **`timeBucket(timescaleInterval({ minutes: 5 }), column, { origin })`** renders `time_bucket($1::interval, <column>[, $2::timestamptz])`. It accepts only `timestamptz`, `timestamp` and `date` columns, and returns the bucket as `Date` (`Date | null` for a nullable column) because node-postgres parses every temporal bucket as a date. The typed origin bind selects the `time_bucket(interval, timestamptz, origin timestamptz)` overload instead of the `timezone text` one an untyped bind would match, so a `timestamp` or `date` column with an origin returns `timestamptz` buckets anchored at UTC.
+- **`first(value, time)`** and **`last(value, time)`** pick a value by a typed ordering column of the same table; a column of another table does not compile. Both return `value | null`, because an empty group has no first or last row.
+- **`timescaleInterval({ years, months, weeks, days, hours, minutes, seconds })`** builds the interval these builders take. Months and days stay separate fields because neither is a fixed duration; a string, a bare object, or a fractional whole part is refused. It is the interval input for TimescaleDB builders (bucket width today; chunk interval and policy offsets when those builders take it), not a PostgreSQL interval value.
+
+The SQL these builders emit is serialized by one internal emitter module that the package does not export. The package exports no general SQL or PostgreSQL expression helpers.
 
 ## Using with drizzle-kit push
 

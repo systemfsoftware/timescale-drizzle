@@ -10,8 +10,8 @@ import {
   type PgViewLike,
   relationIdentity,
 } from './defs.js'
+import { assertIdentifier, qualify, quoteIdent, quoteLiteral } from './emitter.js'
 import { PgExtrasError } from './errors.js'
-import { assertIdentifier, qualify, quoteIdent, quoteLiteral } from './quote.js'
 
 export type RelationPrivilege = 'select' | 'insert' | 'update' | 'delete' | 'truncate' | 'references' | 'trigger'
 export type FunctionPrivilege = 'execute'

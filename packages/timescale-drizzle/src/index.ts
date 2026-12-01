@@ -61,40 +61,6 @@ export {
 export { diffSnapshots, idempotentStatements, type SqlDiff } from './diff.js'
 export { PgExtrasError } from './errors.js'
 export {
-  addInterval,
-  coalesce,
-  concat,
-  concatWs,
-  type DrizzleOnConflictUpdateConfig,
-  epochMs,
-  epochSeconds,
-  excluded,
-  greatest,
-  type InferJsonbObject,
-  type InferSqlType,
-  interval,
-  type IntervalLiteralUnit,
-  isDistinctFrom,
-  jsonbArrayElements,
-  jsonbArrayElementsText,
-  jsonbBuildObject,
-  type JsonbElementsRelation,
-  jsonbGet,
-  jsonbText,
-  least,
-  makeInterval,
-  type MakeIntervalArgs,
-  now,
-  onConflictUpdateChanged,
-  type RequireAtLeastOne,
-  rowKey,
-  rowNumber,
-  type RowNumberSpec,
-  type SqlInput,
-  subInterval,
-  type UpsertChangedOptions,
-} from './expressions.js'
-export {
   generate,
   type GenerateOptions,
   type GenerateResult,
@@ -165,20 +131,8 @@ export {
   dropFunctionSql,
   dropTriggerSql,
 } from './statements.js'
-export {
-  filterWhere,
-  first,
-  generateTimestampSeries,
-  last,
-  type SqlData,
-  timeBucket,
-  type TimeInterval,
-  timeInterval,
-  type TimeIntervalUnit,
-  type TimestampSeries,
-  type TimestampSeriesConfig,
-  trueCondition,
-} from './timescale-query.js'
+export { type TimescaleInterval, timescaleInterval, type TimescaleIntervalParts } from './timescale-interval.js'
+export { first, last, timeBucket } from './timescale-query.js'
 export {
   addColumnstorePolicySql,
   addContinuousAggregateColumnstorePolicySql,

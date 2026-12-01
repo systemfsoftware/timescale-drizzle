@@ -1,4 +1,4 @@
-import { quoteIdent, quoteLiteral } from './quote.js'
+import { quoteIdent, quoteLiteral } from './emitter.js'
 import type { PartitionedTableSnapshot, PartitionSnapshot } from './snapshot.js'
 
 const STRATEGY_CHAR = { range: 'r', list: 'l', hash: 'h' } as const
