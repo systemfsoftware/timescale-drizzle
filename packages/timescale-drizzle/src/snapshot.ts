@@ -47,7 +47,7 @@ import {
   type TriggerArg,
   type TriggerInitially,
 } from './defs.js'
-import { assertIdentifier, isSqlFragment, quoteIdent, quoteLiteral, renderSql } from './emitter.js'
+import { assertIdentifier, quoteIdent, quoteLiteral, renderSql } from './emitter.js'
 import { PgExtrasError } from './errors.js'
 import { type GrantSnapshot, mergeGrants, normalizeGrantSnapshot, snapshotGrant } from './grant.js'
 import { normalizeViewSnapshot, snapshotViewDefinition, type ViewSnapshot } from './view.js'
@@ -632,7 +632,7 @@ function renderTriggerArg(
     return String(arg)
   }
   if (typeof arg === 'boolean') return arg ? 'TRUE' : 'FALSE'
-  if (isSqlFragment(arg)) {
+  if (is(arg, SQL)) {
     const text = renderSql(arg).trim()
     if (text.includes(';')) throw new PgExtrasError('trigger argument SQL cannot contain ";"')
     return text
