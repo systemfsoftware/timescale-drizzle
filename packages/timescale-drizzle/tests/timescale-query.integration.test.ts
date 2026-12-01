@@ -1,16 +1,14 @@
 import { Gherkin, Given, it, makeFeature, Then, When } from '@systemfsoftware/effect-gherkin-spec'
 import {
-  filterWhere,
   first,
-  generateTimestampSeries,
-  interval,
   last,
   PgExtrasError,
-  type PgInterval,
   timeBucket,
+  type TimescaleInterval,
+  timescaleInterval,
 } from '@systemfsoftware/timescale-drizzle'
-import { gt, type SQL, sql } from 'drizzle-orm'
-import { boolean, integer, PgDialect, pgTable, timestamp } from 'drizzle-orm/pg-core'
+import { type SQL, sql } from 'drizzle-orm'
+import { integer, PgDialect, pgTable, timestamp } from 'drizzle-orm/pg-core'
 import { Effect } from 'effect'
 import { freshDatabase, query, timescaleServer } from './__fixtures__/database.fixture.js'
 
@@ -21,19 +19,17 @@ const dialect = new PgDialect()
 const metrics = pgTable('metrics', {
   recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
   value: integer('value').notNull(),
-  active: boolean('active').notNull(),
 })
 
 const metricsTable = `CREATE TABLE public.metrics (
   recorded_at timestamptz NOT NULL,
-  value integer NOT NULL,
-  active boolean NOT NULL
+  value integer NOT NULL
 );`
 
 const readings = `INSERT INTO public.metrics VALUES
-  ('2024-01-01T00:02:00Z', 1, true),
-  ('2024-01-01T00:07:00Z', 3, false),
-  ('2024-01-01T00:52:00Z', 10, true);`
+  ('2024-01-01T00:02:00Z', 1),
+  ('2024-01-01T00:07:00Z', 3),
+  ('2024-01-01T00:52:00Z', 10);`
 
 const setUp = Effect.andThen(
   query('CREATE EXTENSION IF NOT EXISTS timescaledb'),
@@ -41,9 +37,6 @@ const setUp = Effect.andThen(
 )
 
 const origin = new Date('2024-01-01T00:30:00.000Z')
-const seriesStart = new Date('2024-01-01T00:00:00.000Z')
-const seriesStop = new Date('2024-01-01T01:00:00.000Z')
-const invalidDate = new Date('not a date')
 
 const execute = <Row extends Record<string, unknown> = Record<string, unknown>>(statement: SQL) => {
   const rendered = dialect.sqlToQuery(statement)
@@ -78,7 +71,7 @@ Feature('Typed TimescaleDB builders execute against a real server', { timeout: 2
         Given('a metrics table with three readings')('setup', () => setUp),
         When('a five-minute bucket query runs')('seen', () =>
           Effect.gen(function*() {
-            const bucket = timeBucket(interval({ minutes: 5 }), metrics.recordedAt)
+            const bucket = timeBucket(timescaleInterval({ minutes: 5 }), metrics.recordedAt)
             const statement =
               sql`SELECT EXTRACT(EPOCH FROM ${bucket})::float8 AS epoch, sum(value)::int AS total FROM public.metrics GROUP BY 1 ORDER BY 1`
             return {
@@ -113,7 +106,7 @@ Feature('Typed TimescaleDB builders execute against a real server', { timeout: 2
         Given('a metrics table with three readings')('setup', () => setUp),
         When('a one-hour bucket query anchored half an hour into the day runs')('seen', () =>
           Effect.gen(function*() {
-            const bucket = timeBucket(interval({ hours: 1 }), metrics.recordedAt, { origin })
+            const bucket = timeBucket(timescaleInterval({ hours: 1 }), metrics.recordedAt, { origin })
             const statement = sql`SELECT EXTRACT(EPOCH FROM ${bucket})::float8 AS epoch FROM public.metrics ORDER BY 1`
             return {
               epochs: (yield* execute<{ epoch: number }>(statement)).map(({ epoch }) => epoch),
@@ -156,117 +149,44 @@ Feature('Typed TimescaleDB builders execute against a real server', { timeout: 2
     )
 
     scenario(
-      'A filtered first ignores the rows its condition rejects',
+      'A Timescale interval refuses a fractional whole field and a zero length',
       Gherkin.Do.pipe(
-        Given('a metrics table with three readings')('setup', () => setUp),
-        When('first over the value is filtered to readings above two')('seen', () =>
-          Effect.gen(function*() {
-            const filtered = filterWhere(first(metrics.value, metrics.recordedAt), gt(metrics.value, 2))
-            const statement = sql`SELECT (${filtered})::int AS first_value FROM public.metrics`
-            return { rows: yield* execute(statement) }
-          })),
-        Then('the earliest reading above two wins')((scope, expect) =>
-          expect(scope.seen.rows).toEqual([{ first_value: 3 }])
-        ),
-      ),
-    )
-
-    scenario(
-      'A generated axis steps by the interval it was built with',
-      Gherkin.Do.pipe(
-        Given('a metrics table with three readings')('setup', () => setUp),
-        When('a half-hour axis from midnight to one runs')('seen', () =>
-          Effect.gen(function*() {
-            const series = generateTimestampSeries(
-              { start: seriesStart, stop: seriesStop, step: interval({ minutes: 30 }) },
-              'bucket',
-            )
-            const statement =
-              sql`SELECT EXTRACT(EPOCH FROM ${series.value})::float8 AS epoch FROM ${series.source} ORDER BY 1`
-            return {
-              epochs: (yield* execute<{ epoch: number }>(statement)).map(({ epoch }) => epoch),
-              query: rendered(statement),
-            }
-          })),
-        Then('the axis holds both endpoints and every step between them, all three values bound')(
-          (scope, expect) =>
-            expect({
-              epochs: scope.seen.epochs,
-              bindsBoundsAndStep: scope.seen.query.sql.includes(
-                'generate_series($1::timestamptz, $2::timestamptz, $3::interval) as "bucket"("value")',
-              ),
-              params: scope.seen.query.params,
-            }).toEqual({
-              epochs: [1704067200, 1704069000, 1704070800],
-              bindsBoundsAndStep: true,
-              params: [
-                '2024-01-01T00:00:00.000Z',
-                '2024-01-01T01:00:00.000Z',
-                '0 mons 0 days 1800000000 microseconds',
-              ],
-            }),
-        ),
-      ),
-    )
-
-    scenario(
-      'An interval refuses a fractional whole field and a zero length',
-      Gherkin.Do.pipe(
-        Given('a fractional day is passed to interval')(
+        Given('a fractional day is passed to timescaleInterval')(
           'fractional',
-          () => caughtRefusal(() => interval({ days: 2.5 })),
+          () => caughtRefusal(() => timescaleInterval({ days: 2.5 })),
         ),
-        Given('a zero-length hour is passed to interval')(
+        Given('a zero-length hour is passed to timescaleInterval')(
           'zero',
-          () => caughtRefusal(() => interval({ hours: 0 })),
+          () => caughtRefusal(() => timescaleInterval({ hours: 0 })),
         ),
         Then('each refusal names the field it rejected')((scope, expect) =>
           expect({ fractional: refusal(scope.fractional), zero: refusal(scope.zero) }).toEqual({
             fractional: {
-              message: 'interval(): days must be a non-negative whole number, got 2.5',
+              message: 'timescaleInterval(): days must be a non-negative whole number, got 2.5',
               isPgExtrasError: true,
             },
-            zero: { message: 'interval(): interval must be greater than zero', isPgExtrasError: true },
+            zero: { message: 'timescaleInterval(): interval must be greater than zero', isPgExtrasError: true },
           })
         ),
       ),
     )
 
     scenario(
-      'An interval object that did not come from interval() is refused by the builders',
+      'An interval object that did not come from timescaleInterval() is refused by the builders',
       Gherkin.Do.pipe(
         Given('an ad-hoc interval-shaped object is passed to timeBucket')(
           'error',
           () =>
             caughtRefusal(() =>
-              timeBucket({ months: 0, days: 1, microseconds: 0 } as unknown as PgInterval, metrics.recordedAt)
+              timeBucket(
+                { months: 0, days: 1, microseconds: 0 } as unknown as TimescaleInterval,
+                metrics.recordedAt,
+              )
             ),
         ),
         Then('the refusal names the call site and the builder to use')((scope, expect) =>
           expect(refusal(scope.error)).toEqual({
-            message: 'timeBucket(): interval must be built with interval({ ... })',
-            isPgExtrasError: true,
-          })
-        ),
-      ),
-    )
-
-    scenario(
-      'A generated axis refuses an invalid bound before any SQL is built',
-      Gherkin.Do.pipe(
-        Given('an invalid start date is passed to generateTimestampSeries')(
-          'error',
-          () =>
-            caughtRefusal(() =>
-              generateTimestampSeries(
-                { start: invalidDate, stop: seriesStop, step: interval({ minutes: 30 }) },
-                'bucket',
-              )
-            ),
-        ),
-        Then('the refusal names the series start')((scope, expect) =>
-          expect(refusal(scope.error)).toEqual({
-            message: 'series start must be a valid Date',
+            message: 'timeBucket(): interval must be built with timescaleInterval({ ... })',
             isPgExtrasError: true,
           })
         ),

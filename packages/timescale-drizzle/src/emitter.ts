@@ -1,7 +1,7 @@
 import { is, SQL, sql } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
 import { PgExtrasError } from './errors.js'
-import type { PgInterval } from './interval.js'
+import type { TimescaleInterval } from './timescale-interval.js'
 
 const dialect = new PgDialect()
 
@@ -13,7 +13,7 @@ export function renderSql(query: SQL): string {
   return dialect.sqlToQuery(query.inlineParams()).sql
 }
 
-export function bindInterval(value: PgInterval): SQL {
+export function bindInterval(value: TimescaleInterval): SQL {
   return sql`${intervalText(value)}::interval`
 }
 
@@ -24,7 +24,7 @@ export function bindTimestamp(value: Date, kind: string): SQL {
   return sql`${value.toISOString()}::timestamptz`
 }
 
-function intervalText(value: PgInterval): string {
+function intervalText(value: TimescaleInterval): string {
   return `${value.months} mons ${value.days} days ${value.microseconds} microseconds`
 }
 

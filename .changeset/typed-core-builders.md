@@ -2,9 +2,9 @@
 "@systemfsoftware/timescale-drizzle": minor
 ---
 
-The structured query builders take typed values only, and runtime values bind as parameters.
+The runtime query surface is TimescaleDB-only, and every runtime value binds as a parameter.
 
-- `interval({ days: 7 })` returns a branded `PgInterval` built from whole parts (`years`, `months`, `weeks`, `days`, `hours`, `minutes`, `seconds`). A string, a bare object, or a fractional whole part is refused. It replaces `interval(amount, unit)` and `timeInterval(value, unit)`; `TimeInterval`, `TimeIntervalUnit` and `IntervalLiteralUnit` are removed.
-- `timeBucket(interval, column, { origin })`, `first(value, time)` and `last(value, time)` take typed columns and return the column's value type. `ColumnOf<T>` ties a column to its table, so a column of another table fails to compile, and `SqlData` is replaced by `ColumnValue`.
-- Intervals, origins, and series bounds bind as parameters (`$n::interval`, `$n::timestamptz`) instead of being inlined as literals. `addInterval` and `subInterval` accept a `PgInterval`, and `filterWhere` takes a boolean expression.
-- SQL serialization lives in one internal emitter module; `quote` and `render-sql` are gone.
+- `timeBucket(timescaleInterval({ minutes: 5 }), column, { origin })`, `first(value, time)` and `last(value, time)` remain. They take typed columns and return the column's value type; `first` and `last` require both columns to come from the same table.
+- `timescaleInterval({ years, months, weeks, days, hours, minutes, seconds })` builds the branded interval input TimescaleDB builders take (bucket width today; chunk interval and policy offsets when those builders migrate to it). It is not a PostgreSQL interval value.
+- Intervals and bucket origins bind as parameters (`$n::interval`, `$n::timestamptz`) instead of being inlined as literals. SQL serialization lives in one internal emitter module that is not exported.
+- The general-purpose expression surface is removed from the public API: `greatest`, `least`, `coalesce`, `concat`, `concatWs`, `jsonbBuildObject`, `jsonbGet`, `jsonbText`, `jsonbArrayElements`, `jsonbArrayElementsText`, `interval`, `now`, `addInterval`, `subInterval`, `makeInterval`, `isDistinctFrom`, `epochSeconds`, `epochMs`, `rowNumber`, `rowKey`, `excluded`, `onConflictUpdateChanged`, `filterWhere`, `generateTimestampSeries`, `trueCondition`, `SqlInput`, `SqlData`, `InferSqlType`, `timeInterval`, `TimeInterval`, `TimeIntervalUnit` and `IntervalLiteralUnit`.
