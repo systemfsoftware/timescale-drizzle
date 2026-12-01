@@ -72,8 +72,6 @@ export {
   greatest,
   type InferJsonbObject,
   type InferSqlType,
-  interval,
-  type IntervalLiteralUnit,
   isDistinctFrom,
   jsonbArrayElements,
   jsonbArrayElementsText,
@@ -86,7 +84,6 @@ export {
   type MakeIntervalArgs,
   now,
   onConflictUpdateChanged,
-  type RequireAtLeastOne,
   rowKey,
   rowNumber,
   type RowNumberSpec,
@@ -114,6 +111,7 @@ export {
   type SchemaGrantConfig,
   type SchemaPrivilege,
 } from './grant.js'
+export { interval, type IntervalParts, type PgInterval, type RequireAtLeastOne } from './interval.js'
 export { BREAKPOINT, joinStatements, splitMigrationSql } from './journal.js'
 export {
   attachPartitionSql,
@@ -166,15 +164,13 @@ export {
   dropTriggerSql,
 } from './statements.js'
 export {
+  type ColumnOf,
+  type ColumnValue,
   filterWhere,
   first,
   generateTimestampSeries,
   last,
-  type SqlData,
   timeBucket,
-  type TimeInterval,
-  timeInterval,
-  type TimeIntervalUnit,
   type TimestampSeries,
   type TimestampSeriesConfig,
   trueCondition,

@@ -1,5 +1,5 @@
+import { dollarQuote, qualify, quoteIdent, quoteLiteral } from './emitter.js'
 import { PgExtrasError } from './errors.js'
-import { dollarQuote, qualify, quoteIdent, quoteLiteral } from './quote.js'
 import {
   type CommentSnapshot,
   type ExtensionSnapshot,

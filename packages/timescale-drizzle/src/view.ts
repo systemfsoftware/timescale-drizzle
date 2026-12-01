@@ -9,9 +9,8 @@ import {
   type PgViewLike,
   relationIdentity,
 } from './defs.js'
+import { assertIdentifier, qualify, renderSql } from './emitter.js'
 import { PgExtrasError } from './errors.js'
-import { assertIdentifier, qualify } from './quote.js'
-import { renderSql } from './render-sql.js'
 
 export type ViewCheckOption = 'local' | 'cascaded'
 

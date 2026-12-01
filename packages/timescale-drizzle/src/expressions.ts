@@ -1,7 +1,8 @@
 import { type Column, getTableColumns, type Placeholder, type SQL, sql, type SQLWrapper } from 'drizzle-orm'
 import type { AnyPgColumn, PgColumn, PgTable } from 'drizzle-orm/pg-core'
+import { assertIdentifier, bindInterval, quoteIdent } from './emitter.js'
 import { PgExtrasError } from './errors.js'
-import { assertIdentifier, quoteIdent, quoteLiteral } from './quote.js'
+import { isPgInterval, type PgInterval, type RequireAtLeastOne } from './interval.js'
 
 export type SqlInput<T = unknown> =
   | SQL<T>
@@ -125,42 +126,19 @@ export function jsonbArrayElementsText(
   return jsonbArrayElementsAs<string | null>('jsonb_array_elements_text', target, alias, columnAlias)
 }
 
-const INTERVAL_LITERAL_UNITS = [
-  'microsecond',
-  'millisecond',
-  'second',
-  'minute',
-  'hour',
-  'day',
-  'week',
-  'month',
-  'year',
-] as const
-
-export type IntervalLiteralUnit = (typeof INTERVAL_LITERAL_UNITS)[number]
-
-const literalInterval = (amount: number, unit: IntervalLiteralUnit): string => {
-  if (!Number.isFinite(amount)) throw new PgExtrasError(`interval amount must be finite, got ${String(amount)}`)
-  if (!INTERVAL_LITERAL_UNITS.includes(unit)) {
-    throw new PgExtrasError(`interval unit must be one of ${INTERVAL_LITERAL_UNITS.join(', ')}, got ${String(unit)}`)
-  }
-  return quoteLiteral(`${String(amount)} ${unit}`)
-}
-
-export function interval(amount: number, unit: IntervalLiteralUnit): SQL<string> {
-  return sql<string>`interval ${sql.raw(literalInterval(amount, unit))}`
-}
-
 export function now(): SQL<Date> {
   return sql<Date>`now()`
 }
 
-export function addInterval(ts: SqlInput<Date | string>, span: SqlInput<string>): SQL<Date> {
-  return sql<Date>`(${ts} + ${span})`
+const intervalOperand = (span: PgInterval | SqlInput<string>): SQL | SqlInput<string> =>
+  isPgInterval(span) ? bindInterval(span) : span
+
+export function addInterval(ts: SqlInput<Date | string>, span: PgInterval | SqlInput<string>): SQL<Date> {
+  return sql<Date>`(${ts} + ${intervalOperand(span)})`
 }
 
-export function subInterval(ts: SqlInput<Date | string>, span: SqlInput<string>): SQL<Date> {
-  return sql<Date>`(${ts} - ${span})`
+export function subInterval(ts: SqlInput<Date | string>, span: PgInterval | SqlInput<string>): SQL<Date> {
+  return sql<Date>`(${ts} - ${intervalOperand(span)})`
 }
 
 export interface MakeIntervalArgs {
@@ -172,8 +150,6 @@ export interface MakeIntervalArgs {
   readonly minutes?: number | SqlInput<number>
   readonly seconds?: number | SqlInput<number>
 }
-
-export type RequireAtLeastOne<T> = { [K in keyof T]-?: Required<Pick<T, K>> & Partial<Omit<T, K>> }[keyof T]
 
 const MAKE_INTERVAL_FIELDS = [
   ['years', 'years', 'int'],

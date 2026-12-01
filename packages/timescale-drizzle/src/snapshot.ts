@@ -47,10 +47,9 @@ import {
   type TriggerArg,
   type TriggerInitially,
 } from './defs.js'
+import { assertIdentifier, isSqlFragment, quoteIdent, quoteLiteral, renderSql } from './emitter.js'
 import { PgExtrasError } from './errors.js'
 import { type GrantSnapshot, mergeGrants, normalizeGrantSnapshot, snapshotGrant } from './grant.js'
-import { assertIdentifier, quoteIdent, quoteLiteral } from './quote.js'
-import { isSqlFragment, renderSql } from './render-sql.js'
 import { normalizeViewSnapshot, snapshotViewDefinition, type ViewSnapshot } from './view.js'
 
 export type FunctionArgSnapshot = {

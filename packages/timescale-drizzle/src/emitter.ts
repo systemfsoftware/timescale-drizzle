@@ -1,4 +1,32 @@
+import { is, SQL, sql } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
 import { PgExtrasError } from './errors.js'
+import type { PgInterval } from './interval.js'
+
+const dialect = new PgDialect()
+
+export function isSqlFragment(value: unknown): value is SQL {
+  return is(value, SQL)
+}
+
+export function renderSql(query: SQL): string {
+  return dialect.sqlToQuery(query.inlineParams()).sql
+}
+
+export function bindInterval(value: PgInterval): SQL {
+  return sql`${intervalText(value)}::interval`
+}
+
+export function bindTimestamp(value: Date, kind: string): SQL {
+  if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
+    throw new PgExtrasError(`${kind} must be a valid Date`)
+  }
+  return sql`${value.toISOString()}::timestamptz`
+}
+
+function intervalText(value: PgInterval): string {
+  return `${value.months} mons ${value.days} days ${value.microseconds} microseconds`
+}
 
 export function quoteIdent(name: string): string {
   if (name.length === 0) {
@@ -46,7 +74,6 @@ const TYPE_ALIASES: Record<string, string> = {
   float8: 'double precision',
 }
 
-/** Collapse whitespace and a few aliases so signature identity stays stable. */
 export function normalizeType(type: string): string {
   const trimmed = type.trim()
   if (trimmed.length === 0) {

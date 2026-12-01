@@ -1,26 +1,59 @@
-import { Gherkin, Given, it, makeFeature, Then } from '@systemfsoftware/effect-gherkin-spec'
+import { Gherkin, Given, it, makeFeature, Then, When } from '@systemfsoftware/effect-gherkin-spec'
 import {
   filterWhere,
   first,
   generateTimestampSeries,
+  interval,
   last,
   PgExtrasError,
+  type PgInterval,
   timeBucket,
-  timeInterval,
 } from '@systemfsoftware/timescale-drizzle'
-import { integer, PgDialect, pgTable, timestamp } from 'drizzle-orm/pg-core'
-import { Effect, Layer } from 'effect'
+import { gt, type SQL, sql } from 'drizzle-orm'
+import { boolean, integer, PgDialect, pgTable, timestamp } from 'drizzle-orm/pg-core'
+import { Effect } from 'effect'
+import { freshDatabase, query, timescaleServer } from './__fixtures__/database.fixture.js'
 
 const Feature = makeFeature({ it })
 
 const dialect = new PgDialect()
 
-const render = (fragment: Parameters<PgDialect['sqlToQuery']>[0]) => dialect.sqlToQuery(fragment)
-
 const metrics = pgTable('metrics', {
   recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
   value: integer('value').notNull(),
+  active: boolean('active').notNull(),
 })
+
+const metricsTable = `CREATE TABLE public.metrics (
+  recorded_at timestamptz NOT NULL,
+  value integer NOT NULL,
+  active boolean NOT NULL
+);`
+
+const readings = `INSERT INTO public.metrics VALUES
+  ('2024-01-01T00:02:00Z', 1, true),
+  ('2024-01-01T00:07:00Z', 3, false),
+  ('2024-01-01T00:52:00Z', 10, true);`
+
+const setUp = Effect.andThen(
+  query('CREATE EXTENSION IF NOT EXISTS timescaledb'),
+  Effect.andThen(query(metricsTable), query(readings)),
+)
+
+const origin = new Date('2024-01-01T00:30:00.000Z')
+const seriesStart = new Date('2024-01-01T00:00:00.000Z')
+const seriesStop = new Date('2024-01-01T01:00:00.000Z')
+const invalidDate = new Date('not a date')
+
+const execute = <Row extends Record<string, unknown> = Record<string, unknown>>(statement: SQL) => {
+  const rendered = dialect.sqlToQuery(statement)
+  return query<Row>(rendered.sql, rendered.params)
+}
+
+const rendered = (statement: SQL) => {
+  const query = dialect.sqlToQuery(statement)
+  return { sql: query.sql, params: query.params }
+}
 
 const caughtRefusal = (run: () => unknown): Effect.Effect<Error, never, never> =>
   Effect.suspend(() => {
@@ -34,75 +67,88 @@ const caughtRefusal = (run: () => unknown): Effect.Effect<Error, never, never> =
 
 const refusal = (error: Error) => ({ message: error.message, isPgExtrasError: error instanceof PgExtrasError })
 
-Feature('Structured Timescale query builders render through the pinned Postgres dialect')
-  .withScenarioLayer(Layer.empty)
-  .body(({ scenario, scenarioOutline }) => {
+Feature('Typed TimescaleDB builders execute against a real server', { timeout: 240_000 })
+  .live('a real TimescaleDB booted in a microVM')
+  .withLayer(timescaleServer)
+  .withScenarioLayer(freshDatabase)
+  .body(({ scenario }) => {
     scenario(
-      'A five-minute bucket over a timestamptz column renders without an origin',
+      'A five-minute bucket floors each reading to its window and binds the interval',
       Gherkin.Do.pipe(
-        Given('a five-minute bucket over the recorded_at column')(
-          'query',
-          () => Effect.succeed(render(timeBucket(timeInterval(5, 'minute'), metrics.recordedAt))),
-        ),
-        Then('the rendered query is a time_bucket call with no bind parameters')((scope, expect) =>
-          expect({ sql: scope.query.sql, params: scope.query.params }).toEqual({
-            sql: 'time_bucket(interval \'5 minute\', "metrics"."recorded_at")',
-            params: [],
-          })
-        ),
-      ),
-    )
-
-    scenario(
-      'A one-hour bucket with a structured origin renders the origin as a timestamptz literal',
-      Gherkin.Do.pipe(
-        Given('a one-hour bucket with a fixed origin')('query', () =>
-          Effect.succeed(
-            render(
-              timeBucket(timeInterval(1, 'hour'), metrics.recordedAt, {
-                origin: new Date('2024-03-01T00:00:00.000Z'),
-              }),
-            ),
-          )),
-        Then('the rendered query inlines the origin as a timestamptz literal')((scope, expect) =>
-          expect({ sql: scope.query.sql, params: scope.query.params }).toEqual({
-            sql: 'time_bucket(interval \'1 hour\', "metrics"."recorded_at", timestamptz \'2024-03-01T00:00:00.000Z\')',
-            params: [],
-          })
-        ),
-      ),
-    )
-
-    scenario(
-      'First and last pick the value ordered by a timestamptz column',
-      Gherkin.Do.pipe(
-        Given('a first aggregate and a last aggregate over the metrics table')('aggregates', () =>
-          Effect.succeed({
-            first: render(first(metrics.value, metrics.recordedAt)),
-            last: render(last(metrics.value, metrics.recordedAt)),
+        Given('a metrics table with three readings')('setup', () => setUp),
+        When('a five-minute bucket query runs')('seen', () =>
+          Effect.gen(function*() {
+            const bucket = timeBucket(interval({ minutes: 5 }), metrics.recordedAt)
+            const statement =
+              sql`SELECT EXTRACT(EPOCH FROM ${bucket})::float8 AS epoch, sum(value)::int AS total FROM public.metrics GROUP BY 1 ORDER BY 1`
+            return {
+              rows: yield* execute(statement),
+              query: rendered(statement),
+            }
           })),
-        Then('each aggregate renders its value and ordering column as quoted identifiers')((scope, expect) =>
-          expect({
-            first: { sql: scope.aggregates.first.sql, params: scope.aggregates.first.params },
-            last: { sql: scope.aggregates.last.sql, params: scope.aggregates.last.params },
-          }).toEqual({
-            first: { sql: 'first("metrics"."value", "metrics"."recorded_at")', params: [] },
-            last: { sql: 'last("metrics"."value", "metrics"."recorded_at")', params: [] },
-          })
+        Then('each reading lands on the five-minute boundary and the interval binds as one parameter')(
+          (scope, expect) =>
+            expect({
+              rows: scope.seen.rows,
+              bindsInterval: scope.seen.query.sql.includes('time_bucket($1::interval'),
+              inlinesInterval: scope.seen.query.sql.includes('mons'),
+              params: scope.seen.query.params,
+            }).toEqual({
+              rows: [
+                { epoch: 1704067200, total: 1 },
+                { epoch: 1704067500, total: 3 },
+                { epoch: 1704070200, total: 10 },
+              ],
+              bindsInterval: true,
+              inlinesInterval: false,
+              params: ['0 mons 0 days 300000000 microseconds'],
+            }),
         ),
       ),
     )
 
     scenario(
-      'A first aggregate filtered by a condition appends a FILTER clause',
+      'An origin anchors the buckets on the declared grid',
       Gherkin.Do.pipe(
-        Given('a first aggregate filtered to rows ordered by recorded_at')(
-          'query',
-          () => Effect.succeed(render(filterWhere(first(metrics.value, metrics.recordedAt), metrics.recordedAt))),
+        Given('a metrics table with three readings')('setup', () => setUp),
+        When('a one-hour bucket query anchored half an hour into the day runs')('seen', () =>
+          Effect.gen(function*() {
+            const bucket = timeBucket(interval({ hours: 1 }), metrics.recordedAt, { origin })
+            const statement = sql`SELECT EXTRACT(EPOCH FROM ${bucket})::float8 AS epoch FROM public.metrics ORDER BY 1`
+            return {
+              epochs: (yield* execute<{ epoch: number }>(statement)).map(({ epoch }) => epoch),
+              query: rendered(statement),
+            }
+          })),
+        Then('the readings sort into the 23:30 and 00:30 buckets, and the origin binds as timestamptz')(
+          (scope, expect) =>
+            expect({
+              epochs: scope.seen.epochs,
+              bindsOrigin: scope.seen.query.sql.includes('$2::timestamptz'),
+              params: scope.seen.query.params,
+            }).toEqual({
+              epochs: [1704065400, 1704065400, 1704069000],
+              bindsOrigin: true,
+              params: ['0 mons 0 days 3600000000 microseconds', '2024-01-01T00:30:00.000Z'],
+            }),
         ),
-        Then('the rendered query appends the filter to the aggregate')((scope, expect) =>
-          expect({ sql: scope.query.sql, params: scope.query.params }).toEqual({
-            sql: 'first("metrics"."value", "metrics"."recorded_at") FILTER (WHERE "metrics"."recorded_at")',
+      ),
+    )
+
+    scenario(
+      'First and last pick the value by the ordering column',
+      Gherkin.Do.pipe(
+        Given('a metrics table with three readings')('setup', () => setUp),
+        When('first and last over the value ordered by recorded_at run')('seen', () =>
+          Effect.gen(function*() {
+            const statement = sql`SELECT (${first(metrics.value, metrics.recordedAt)})::int AS first_value, (${
+              last(metrics.value, metrics.recordedAt)
+            })::int AS last_value FROM public.metrics`
+            return { rows: yield* execute(statement), query: rendered(statement) }
+          })),
+        Then('the earliest and latest readings win and the aggregates carry no parameters')((scope, expect) =>
+          expect({ rows: scope.seen.rows, params: scope.seen.query.params }).toEqual({
+            rows: [{ first_value: 1, last_value: 10 }],
             params: [],
           })
         ),
@@ -110,83 +156,95 @@ Feature('Structured Timescale query builders render through the pinned Postgres 
     )
 
     scenario(
-      'A generated timestamp series exposes a lateral source and a qualified value column',
+      'A filtered first ignores the rows its condition rejects',
       Gherkin.Do.pipe(
-        Given('a timestamp series aliased as bucket')('series', () =>
-          Effect.succeed(
-            (() => {
-              const series = generateTimestampSeries(
-                {
-                  start: new Date('2024-01-01T00:00:00.000Z'),
-                  stop: new Date('2024-01-02T00:00:00.000Z'),
-                  step: timeInterval(30, 'minute'),
-                },
-                'bucket',
-              )
-              return { source: render(series.source), value: render(series.value) }
-            })(),
-          )),
-        Then('the source is a generate_series lateral and the value is the qualified bucket column')((scope, expect) =>
-          expect({
-            source: { sql: scope.series.source.sql, params: scope.series.source.params },
-            value: { sql: scope.series.value.sql, params: scope.series.value.params },
-          }).toEqual({
-            source: {
-              sql:
-                "generate_series('2024-01-01T00:00:00.000Z', '2024-01-02T00:00:00.000Z', interval '30 minute') as \"bucket\"(\"value\")",
-              params: [],
-            },
-            value: { sql: '"bucket"."value"', params: [] },
-          })
+        Given('a metrics table with three readings')('setup', () => setUp),
+        When('first over the value is filtered to readings above two')('seen', () =>
+          Effect.gen(function*() {
+            const filtered = filterWhere(first(metrics.value, metrics.recordedAt), gt(metrics.value, 2))
+            const statement = sql`SELECT (${filtered})::int AS first_value FROM public.metrics`
+            return { rows: yield* execute(statement) }
+          })),
+        Then('the earliest reading above two wins')((scope, expect) =>
+          expect(scope.seen.rows).toEqual([{ first_value: 3 }])
         ),
       ),
     )
 
     scenario(
-      'An interval input that is not a positive whole number is refused',
+      'A generated axis steps by the interval it was built with',
       Gherkin.Do.pipe(
-        Given('the value is passed to timeInterval')('error', () => caughtRefusal(() => timeInterval(2.5, 'minute'))),
-        Then('the refusal names the value it rejected')((scope, expect) =>
-          expect(refusal(scope.error)).toEqual({
-            message: 'interval value must be a positive whole number, got 2.5',
-            isPgExtrasError: true,
-          })
+        Given('a metrics table with three readings')('setup', () => setUp),
+        When('a half-hour axis from midnight to one runs')('seen', () =>
+          Effect.gen(function*() {
+            const series = generateTimestampSeries(
+              { start: seriesStart, stop: seriesStop, step: interval({ minutes: 30 }) },
+              'bucket',
+            )
+            const statement =
+              sql`SELECT EXTRACT(EPOCH FROM ${series.value})::float8 AS epoch FROM ${series.source} ORDER BY 1`
+            return {
+              epochs: (yield* execute<{ epoch: number }>(statement)).map(({ epoch }) => epoch),
+              query: rendered(statement),
+            }
+          })),
+        Then('the axis holds both endpoints and every step between them, all three values bound')(
+          (scope, expect) =>
+            expect({
+              epochs: scope.seen.epochs,
+              bindsBoundsAndStep: scope.seen.query.sql.includes(
+                'generate_series($1::timestamptz, $2::timestamptz, $3::interval) as "bucket"("value")',
+              ),
+              params: scope.seen.query.params,
+            }).toEqual({
+              epochs: [1704067200, 1704069000, 1704070800],
+              bindsBoundsAndStep: true,
+              params: [
+                '2024-01-01T00:00:00.000Z',
+                '2024-01-01T01:00:00.000Z',
+                '0 mons 0 days 1800000000 microseconds',
+              ],
+            }),
         ),
       ),
     )
 
-    scenarioOutline(
-      'An unsafe or exponent-notation interval value never reaches SQL',
-      [
-        { value: Number.MAX_SAFE_INTEGER + 1, printed: '9007199254740992' },
-        { value: 1e21, printed: '1e+21' },
-        { value: 5e-1, printed: '0.5' },
-      ],
-      ({ value, printed }) =>
-        Gherkin.Do.pipe(
-          Given('the value is passed to timeInterval')(
-            'error',
-            () => caughtRefusal(() => timeInterval(value, 'minute')),
-          ),
-          Then('the value is refused before any SQL is built')((scope, expect) =>
-            expect(refusal(scope.error)).toEqual({
-              message: `interval value must be a positive whole number, got ${printed}`,
+    scenario(
+      'An interval refuses a fractional whole field and a zero length',
+      Gherkin.Do.pipe(
+        Given('a fractional day is passed to interval')(
+          'fractional',
+          () => caughtRefusal(() => interval({ days: 2.5 })),
+        ),
+        Given('a zero-length hour is passed to interval')(
+          'zero',
+          () => caughtRefusal(() => interval({ hours: 0 })),
+        ),
+        Then('each refusal names the field it rejected')((scope, expect) =>
+          expect({ fractional: refusal(scope.fractional), zero: refusal(scope.zero) }).toEqual({
+            fractional: {
+              message: 'interval(): days must be a non-negative whole number, got 2.5',
               isPgExtrasError: true,
-            })
-          ),
+            },
+            zero: { message: 'interval(): interval must be greater than zero', isPgExtrasError: true },
+          })
         ),
+      ),
     )
 
     scenario(
-      'A timeBucket call with a fractional interval refuses with its call site',
+      'An interval object that did not come from interval() is refused by the builders',
       Gherkin.Do.pipe(
-        Given('a fractional interval is passed to timeBucket')(
+        Given('an ad-hoc interval-shaped object is passed to timeBucket')(
           'error',
-          () => caughtRefusal(() => timeBucket({ value: 1.5, unit: 'minute' }, metrics.recordedAt)),
+          () =>
+            caughtRefusal(() =>
+              timeBucket({ months: 0, days: 1, microseconds: 0 } as unknown as PgInterval, metrics.recordedAt)
+            ),
         ),
-        Then('the refusal names the timeBucket call site')((scope, expect) =>
+        Then('the refusal names the call site and the builder to use')((scope, expect) =>
           expect(refusal(scope.error)).toEqual({
-            message: 'timeBucket(): interval value must be a positive whole number, got 1.5',
+            message: 'timeBucket(): interval must be built with interval({ ... })',
             isPgExtrasError: true,
           })
         ),
@@ -194,25 +252,21 @@ Feature('Structured Timescale query builders render through the pinned Postgres 
     )
 
     scenario(
-      'A generated timestamp series with a zero-length step refuses with its call site',
+      'A generated axis refuses an invalid bound before any SQL is built',
       Gherkin.Do.pipe(
-        Given('a zero-length step is passed to generateTimestampSeries')(
+        Given('an invalid start date is passed to generateTimestampSeries')(
           'error',
           () =>
             caughtRefusal(() =>
               generateTimestampSeries(
-                {
-                  start: new Date('2024-01-01T00:00:00.000Z'),
-                  stop: new Date('2024-01-02T00:00:00.000Z'),
-                  step: { value: 0, unit: 'second' },
-                },
+                { start: invalidDate, stop: seriesStop, step: interval({ minutes: 30 }) },
                 'bucket',
               )
             ),
         ),
-        Then('the refusal names the generateTimestampSeries call site')((scope, expect) =>
+        Then('the refusal names the series start')((scope, expect) =>
           expect(refusal(scope.error)).toEqual({
-            message: 'generateTimestampSeries(): interval value must be a positive whole number, got 0',
+            message: 'series start must be a valid Date',
             isPgExtrasError: true,
           })
         ),
