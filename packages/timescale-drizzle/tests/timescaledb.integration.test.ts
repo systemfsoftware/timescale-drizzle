@@ -71,8 +71,8 @@ const full: MetricsHypertable = {
 
 const recentRows = `INSERT INTO public.metrics VALUES
   (now(), 'a', 1),
-  (now() - INTERVAL '3 days', 'a', 2),
-  (now() - INTERVAL '3 days' + INTERVAL '1 hour', 'a', 3);`
+  (date_trunc('day', now() - INTERVAL '3 days', 'UTC') + INTERVAL '1 hour', 'a', 2),
+  (date_trunc('day', now() - INTERVAL '3 days', 'UTC') + INTERVAL '2 hours', 'a', 3);`
 
 const migrate = (extras: ReturnType<typeof defineExtras>, name: string) =>
   Effect.andThen(generated(extras, name), migrated)
