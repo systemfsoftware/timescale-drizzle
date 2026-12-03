@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.0
+
+`engines.node` is now `^22.12.0 || ^24.0.0 || >=26.0.0`. Node.js 20, 21, 23 and 25, and Node.js 22.0 through 22.11, are no longer listed as supported.
+
+The runtime query surface is TimescaleDB-only, and every runtime value binds as a parameter.
+
+- `timeBucket(timescaleInterval({ minutes: 5 }), column, { origin })`, `first(value, time)` and `last(value, time)` remain. `timeBucket` accepts only `timestamptz`, `timestamp` and `date` columns and returns the bucket as `Date` (nullable for a nullable column); with `origin` PostgreSQL selects the timestamptz overload, which the `Date` result already reflects. `first` and `last` return the column's value type and require both columns to come from the same table.
+- `timescaleInterval({ years, months, weeks, days, hours, minutes, seconds })` builds the branded interval input TimescaleDB builders take (bucket width today; chunk interval and policy offsets when those builders migrate to it). It is not a PostgreSQL interval value.
+- Intervals and bucket origins bind as parameters (`$n::interval`, `$n::timestamptz`) instead of being inlined as literals. SQL serialization lives in one internal emitter module that is not exported.
+- The general-purpose expression surface is removed from the public API: `greatest`, `least`, `coalesce`, `concat`, `concatWs`, `jsonbBuildObject`, `jsonbGet`, `jsonbText`, `jsonbArrayElements`, `jsonbArrayElementsText`, `interval`, `now`, `addInterval`, `subInterval`, `makeInterval`, `isDistinctFrom`, `epochSeconds`, `epochMs`, `rowNumber`, `rowKey`, `excluded`, `onConflictUpdateChanged`, `filterWhere`, `generateTimestampSeries`, `trueCondition`, `SqlInput`, `SqlData`, `InferSqlType`, `timeInterval`, `TimeInterval`, `TimeIntervalUnit` and `IntervalLiteralUnit`.
+
 ## 0.12.0
 
 Add a runtime query-expression surface, re-exported from the package root, so consumers compose typed SQL fragments instead of raw `sql` templates: `greatest`, `least`, `coalesce`, `concat`, `concatWs`, `jsonbBuildObject` / `jsonbGet` / `jsonbText` / `jsonbArrayElements(Text)`, `interval`, `now`, `addInterval` / `subInterval`, `makeInterval`, `isDistinctFrom` (scalar and row tuple), `epochSeconds` / `epochMs`, `rowNumber`, `rowKey`, `excluded`, and `onConflictUpdateChanged`. The module's only external imports are `drizzle-orm` and `drizzle-orm/pg-core`, with no Node built-ins and no DDL or migration modules.
