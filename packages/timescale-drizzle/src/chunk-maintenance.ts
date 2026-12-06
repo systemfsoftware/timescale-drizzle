@@ -114,24 +114,41 @@ export function chunkRef(chunk: { readonly schema: string; readonly name: string
 
 const chunkRegclass = (chunk: ChunkRef): SQL => sql`${chunk}::regclass`
 
-export function mergeChunksConcurrently<const TChunks extends readonly [ChunkRef, ...ChunkRef[]]>(
+/**
+ * `CALL merge_chunks_concurrently(...)` over two or more chunks of one hypertable.
+ * The procedure commits internally, so run it outside a transaction block.
+ */
+export function mergeChunksConcurrently<const TChunks extends readonly [ChunkRef, ChunkRef, ...ChunkRef[]]>(
   chunks: TChunks,
 ): SQL {
   return sql`CALL merge_chunks_concurrently(${bindRegclassArray(chunks)})`
 }
 
+/**
+ * `CALL convert_to_columnstore(chunk, if_not_columnstore => true)`.
+ * The procedure commits internally, so run it outside a transaction block.
+ */
 export function compressChunk(chunk: ChunkRef): SQL {
   return sql`CALL convert_to_columnstore(${chunkRegclass(chunk)}, if_not_columnstore => true)`
 }
 
+/**
+ * `CALL convert_to_columnstore(chunk, if_not_columnstore => false, recompress => true)`.
+ * The procedure commits internally, so run it outside a transaction block.
+ */
 export function recompressChunk(chunk: ChunkRef): SQL {
   return sql`CALL convert_to_columnstore(${chunkRegclass(chunk)}, if_not_columnstore => false, recompress => true)`
 }
 
+/**
+ * `CALL _timescaledb_functions.chunk_rewrite_cleanup()`, which lives in TimescaleDB's internal schema
+ * and may change between TimescaleDB versions.
+ */
 export function chunkRewriteCleanup(): SQL {
   return sql`CALL _timescaledb_functions.chunk_rewrite_cleanup()`
 }
 
+/** `SELECT alter_job(job_id, scheduled => ...)`, which pauses or resumes a background job. */
 export function alterJobScheduled(jobId: number, scheduled: boolean): SQL {
   return sql`SELECT alter_job(${jobId}::integer, scheduled => ${scheduled}::boolean)`
 }

@@ -116,10 +116,11 @@ const chunkRows = (db: NodePgDatabase) =>
 const chunkReferences = (rows: readonly { chunkSchema: string | null; chunkName: string | null }[]): ChunkRef[] =>
   rows.map((row) => chunkRef({ schema: row.chunkSchema!, name: row.chunkName! }))
 
-const nonEmptyMergeList = (references: readonly ChunkRef[]): readonly [ChunkRef, ...ChunkRef[]] => {
-  const head = references[0] as ChunkRef | undefined
-  if (head === undefined) throw new Error('no chunks to merge')
-  return [head, ...references.slice(1)]
+const nonEmptyMergeList = (references: readonly ChunkRef[]): readonly [ChunkRef, ChunkRef, ...ChunkRef[]] => {
+  const first = references[0] as ChunkRef | undefined
+  const second = references[1] as ChunkRef | undefined
+  if (first === undefined || second === undefined) throw new Error('a merge needs two chunks')
+  return [first, second, ...references.slice(2)]
 }
 
 const columnstoreJob = (db: NodePgDatabase) =>

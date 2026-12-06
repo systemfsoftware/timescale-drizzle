@@ -118,15 +118,17 @@ const chunkB = chunkRef({ schema: 'public', name: 'metrics_2' })
 const chunkC = chunkRef({ schema: 'public', name: 'metrics_3' })
 
 export const chunkReference: ChunkRef = chunkA
-export const singleChunkMerge: SQL = mergeChunksConcurrently([chunkA])
 export const mergedChunks: SQL = mergeChunksConcurrently([chunkA, chunkB, chunkC])
 export const compressedChunk: SQL = compressChunk(chunkA)
 export const recompressedChunk: SQL = recompressChunk(chunkA)
 export const cleanedUpRewrite: SQL = chunkRewriteCleanup()
 export const pausedJob: SQL = alterJobScheduled(7, false)
 
-// @ts-expect-error a merge takes at least one chunk reference
+// @ts-expect-error a merge takes at least two chunk references
 mergeChunksConcurrently([])
+
+// @ts-expect-error merging a single chunk is refused by TimescaleDB
+mergeChunksConcurrently([chunkA])
 
 // @ts-expect-error a bare string is not a chunk reference
 mergeChunksConcurrently(['public.metrics_1'])
