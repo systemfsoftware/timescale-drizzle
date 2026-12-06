@@ -547,6 +547,27 @@ const chunks = await db
   .where(and(eq(informationChunks.hypertableSchema, 'public'), eq(informationChunks.hypertableName, 'metrics')))
 ```
 
+### Chunk Maintenance Procedures
+
+A maintenance job issues TimescaleDB's chunk procedures through typed builders. The merge, compress and recompress builders take chunk references from `chunkRef({ schema, name })`, never table names or bare strings, and bind each chunk as a `regclass` parameter after its identifiers are checked.
+
+- **`mergeChunksConcurrently([a, b, ...])`** renders `CALL merge_chunks_concurrently(...)` over two or more chunks of one hypertable.
+- **`compressChunk(chunk)`** renders `CALL convert_to_columnstore(chunk, if_not_columnstore => true)`.
+- **`recompressChunk(chunk)`** renders `CALL convert_to_columnstore(chunk, if_not_columnstore => false, recompress => true)`.
+- **`chunkRewriteCleanup()`** renders `CALL _timescaledb_functions.chunk_rewrite_cleanup()`. It calls TimescaleDB's internal schema, which may change between versions.
+- **`alterJobScheduled(jobId, scheduled)`** pauses or resumes a background job through `alter_job`.
+
+The merge and both columnstore procedures commit internally, so run them with `db.execute(...)` outside a transaction block. Inside `db.transaction(...)` they fail at run time.
+
+```typescript
+import { chunkRef, compressChunk, mergeChunksConcurrently } from '@systemfsoftware/timescale-drizzle'
+
+const a = chunkRef({ schema: '_timescaledb_internal', name: '_hyper_1_1_chunk' })
+const b = chunkRef({ schema: '_timescaledb_internal', name: '_hyper_1_2_chunk' })
+await db.execute(mergeChunksConcurrently([a, b]))
+await db.execute(compressChunk(a))
+```
+
 The SQL these builders emit is serialized by one internal emitter module that the package does not export. The package exports no general SQL or PostgreSQL expression helpers.
 
 ## Using with drizzle-kit push

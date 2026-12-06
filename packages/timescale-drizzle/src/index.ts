@@ -1,11 +1,18 @@
 export {
+  alterJobScheduled,
   chunkColumnstoreStats,
+  type ChunkRef,
+  chunkRef,
+  chunkRewriteCleanup,
   chunksDetailedSize,
   columnstorePolicyAfter,
+  compressChunk,
   type HypertableName,
   informationChunks,
   informationDimensions,
   informationJobs,
+  mergeChunksConcurrently,
+  recompressChunk,
 } from './chunk-maintenance.js'
 export { collectExtras, defineExtras } from './collect.js'
 export {
