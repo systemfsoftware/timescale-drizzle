@@ -1,12 +1,19 @@
 import {
+  alterJobScheduled,
   chunkColumnstoreStats,
+  type ChunkRef,
+  chunkRef,
+  chunkRewriteCleanup,
   chunksDetailedSize,
   columnstorePolicyAfter,
+  compressChunk,
   first,
   informationChunks,
   informationDimensions,
   informationJobs,
   last,
+  mergeChunksConcurrently,
+  recompressChunk,
   timeBucket,
   timescaleInterval,
 } from '@systemfsoftware/timescale-drizzle'
@@ -100,3 +107,33 @@ export const noJobScheduleInterval = informationJobs.scheduleInterval
 
 // @ts-expect-error the policy offset is an interval, read as text
 export const policyAfterNumber: SQL<number> = columnstorePolicyAfter(informationJobs.config)
+
+const chunkA = chunkRef({ schema: 'public', name: 'metrics_1' })
+const chunkB = chunkRef({ schema: 'public', name: 'metrics_2' })
+const chunkC = chunkRef({ schema: 'public', name: 'metrics_3' })
+
+export const chunkReference: ChunkRef = chunkA
+export const singleChunkMerge: SQL = mergeChunksConcurrently([chunkA])
+export const mergedChunks: SQL = mergeChunksConcurrently([chunkA, chunkB, chunkC])
+export const compressedChunk: SQL = compressChunk(chunkA)
+export const recompressedChunk: SQL = recompressChunk(chunkA)
+export const cleanedUpRewrite: SQL = chunkRewriteCleanup()
+export const pausedJob: SQL = alterJobScheduled(7, false)
+
+// @ts-expect-error a merge takes at least one chunk reference
+mergeChunksConcurrently([])
+
+// @ts-expect-error a bare string is not a chunk reference
+mergeChunksConcurrently(['public.metrics_1'])
+
+// @ts-expect-error procedures take chunk references, not table names
+compressChunk('public.metrics')
+
+// @ts-expect-error recompression takes a chunk reference
+recompressChunk('public.metrics')
+
+// @ts-expect-error a chunk reference comes from chunkRef()
+chunkRef('public.metrics')
+
+// @ts-expect-error a job id is a number
+alterJobScheduled('7', false)

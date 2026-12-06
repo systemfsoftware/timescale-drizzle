@@ -26,6 +26,10 @@ export function bindRegclass(schema: string, name: string): SQL {
   return sql`${qualify(schema, name)}::regclass`
 }
 
+export function bindRegclassArray(quotedNames: readonly string[]): SQL {
+  return sql`${sql.param(quotedNames)}::regclass[]`
+}
+
 function intervalText(value: TimescaleInterval): string {
   return `${value.months} mons ${value.days} days ${value.microseconds} microseconds`
 }
