@@ -549,7 +549,7 @@ const chunks = await db
 
 ### Chunk Maintenance Procedures
 
-A maintenance job issues TimescaleDB's chunk procedures through typed builders. Each takes chunk references from `chunkRef({ schema, name })`, never table names or bare strings, and binds each chunk as a `regclass` parameter after its identifiers are checked.
+A maintenance job issues TimescaleDB's chunk procedures through typed builders. The merge, compress and recompress builders take chunk references from `chunkRef({ schema, name })`, never table names or bare strings, and bind each chunk as a `regclass` parameter after its identifiers are checked.
 
 - **`mergeChunksConcurrently([a, b, ...])`** renders `CALL merge_chunks_concurrently(...)` over two or more chunks of one hypertable.
 - **`compressChunk(chunk)`** renders `CALL convert_to_columnstore(chunk, if_not_columnstore => true)`.
