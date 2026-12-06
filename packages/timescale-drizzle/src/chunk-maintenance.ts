@@ -1,11 +1,15 @@
 import { type SQL, sql } from 'drizzle-orm'
 import { bigint, boolean, integer, interval, jsonb, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
-import { bindRegclass, quoteIdent } from './emitter.js'
+import { assertIdentifier, bindRegclass, bindRegclassArray, qualify, quoteIdent } from './emitter.js'
 
 export type HypertableName = {
   readonly schema: string
   readonly name: string
 }
+
+declare const chunkRefBrand: unique symbol
+
+export type ChunkRef = string & { readonly [chunkRefBrand]: true }
 
 const informationSchema = pgSchema('timescaledb_information')
 
@@ -100,4 +104,51 @@ export function chunkColumnstoreStats(hypertable: HypertableName): {
 
 export function columnstorePolicyAfter(): SQL<string | null> {
   return sql<string | null>`${informationJobs.config} ->> 'compress_after'`
+}
+
+export function chunkRef(chunk: { readonly schema: string; readonly name: string }): ChunkRef {
+  assertIdentifier('chunk schema', chunk.schema)
+  assertIdentifier('chunk', chunk.name)
+  return qualify(chunk.schema, chunk.name) as ChunkRef
+}
+
+const chunkRegclass = (chunk: ChunkRef): SQL => sql`${chunk}::regclass`
+
+/**
+ * `CALL merge_chunks_concurrently(...)` over two or more chunks of one hypertable.
+ * The procedure commits internally, so run it outside a transaction block.
+ */
+export function mergeChunksConcurrently<const TChunks extends readonly [ChunkRef, ChunkRef, ...ChunkRef[]]>(
+  chunks: TChunks,
+): SQL {
+  return sql`CALL merge_chunks_concurrently(${bindRegclassArray(chunks)})`
+}
+
+/**
+ * `CALL convert_to_columnstore(chunk, if_not_columnstore => true)`.
+ * The procedure commits internally, so run it outside a transaction block.
+ */
+export function compressChunk(chunk: ChunkRef): SQL {
+  return sql`CALL convert_to_columnstore(${chunkRegclass(chunk)}, if_not_columnstore => true)`
+}
+
+/**
+ * `CALL convert_to_columnstore(chunk, if_not_columnstore => false, recompress => true)`.
+ * The procedure commits internally, so run it outside a transaction block.
+ */
+export function recompressChunk(chunk: ChunkRef): SQL {
+  return sql`CALL convert_to_columnstore(${chunkRegclass(chunk)}, if_not_columnstore => false, recompress => true)`
+}
+
+/**
+ * `CALL _timescaledb_functions.chunk_rewrite_cleanup()`, which lives in TimescaleDB's internal schema
+ * and may change between TimescaleDB versions.
+ */
+export function chunkRewriteCleanup(): SQL {
+  return sql`CALL _timescaledb_functions.chunk_rewrite_cleanup()`
+}
+
+/** `SELECT alter_job(job_id, scheduled => ...)`, which pauses or resumes a background job. */
+export function alterJobScheduled(jobId: number, scheduled: boolean): SQL {
+  return sql`SELECT alter_job(${jobId}::integer, scheduled => ${scheduled}::boolean)`
 }
