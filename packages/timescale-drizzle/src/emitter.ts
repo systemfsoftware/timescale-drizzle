@@ -20,6 +20,12 @@ export function bindTimestamp(value: Date, kind: string): SQL {
   return sql`${value.toISOString()}::timestamptz`
 }
 
+export function bindRegclass(schema: string, name: string): SQL {
+  assertIdentifier('hypertable schema', schema)
+  assertIdentifier('hypertable', name)
+  return sql`${qualify(schema, name)}::regclass`
+}
+
 function intervalText(value: TimescaleInterval): string {
   return `${value.months} mons ${value.days} days ${value.microseconds} microseconds`
 }

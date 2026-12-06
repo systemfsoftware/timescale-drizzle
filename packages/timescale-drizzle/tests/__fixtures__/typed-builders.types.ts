@@ -1,4 +1,15 @@
-import { first, last, timeBucket, timescaleInterval } from '@systemfsoftware/timescale-drizzle'
+import {
+  chunkColumnstoreStats,
+  chunksDetailedSize,
+  columnstorePolicyAfter,
+  first,
+  informationChunks,
+  informationDimensions,
+  informationJobs,
+  last,
+  timeBucket,
+  timescaleInterval,
+} from '@systemfsoftware/timescale-drizzle'
 import type { SQL } from 'drizzle-orm'
 import { date, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
@@ -52,3 +63,40 @@ last(otherMetrics.value, metrics.recordedAt)
 
 // @ts-expect-error a string is not a column
 first('value', metrics.recordedAt)
+
+const maintenanceHypertable = { schema: 'public', name: 'metrics' }
+const detailedSize = chunksDetailedSize(maintenanceHypertable)
+const columnstoreStats = chunkColumnstoreStats(maintenanceHypertable)
+
+export const sizeRelation: SQL = detailedSize.from
+export const statsRelation: SQL = columnstoreStats.from
+export const chunkTotalBytes: SQL<string> = detailedSize.totalBytes
+export const chunkNodeName: SQL<string | null> = detailedSize.nodeName
+export const compressionStatus: SQL<string> = columnstoreStats.compressionStatus
+export const afterCompressionBytes: SQL<string> = columnstoreStats.afterCompressionTotalBytes
+
+export const policyAfter: SQL<string | null> = columnstorePolicyAfter(informationJobs.config)
+
+type Equals<A, B> = (<S>() => S extends A ? 1 : 2) extends (<S>() => S extends B ? 1 : 2) ? true : false
+type ColumnData<T extends { readonly _: { readonly data: unknown; readonly notNull: boolean } }> =
+  T['_']['notNull'] extends true ? T['_']['data'] : T['_']['data'] | null
+
+type ChunkRangeStart = (typeof informationChunks.rangeStart)['_']['data']
+export const chunkRangeStartIsDate: Equals<ColumnData<typeof informationChunks.rangeStart>, Date | null> = true
+
+type JobId = (typeof informationJobs.jobId)['_']['data']
+export const jobIdIsNumber: Equals<JobId, number> = true
+
+export const timeIntervalIsText: Equals<ColumnData<typeof informationDimensions.timeInterval>, string | null> = true
+
+// @ts-expect-error chunk range bounds are Dates, not strings
+export const chunkRangeStartText: string = null as NonNullable<ChunkRangeStart>
+
+// @ts-expect-error the chunks view declares only the columns the maintenance reads
+export const noChunkSizeColumn = informationChunks.totalBytes
+
+// @ts-expect-error the jobs view declares no schedule interval column
+export const noJobScheduleInterval = informationJobs.scheduleInterval
+
+// @ts-expect-error the policy offset is an interval, read as text
+export const policyAfterNumber: SQL<number> = columnstorePolicyAfter(informationJobs.config)
