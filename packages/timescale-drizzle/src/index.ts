@@ -1,3 +1,12 @@
+export {
+  chunkColumnstoreStats,
+  chunksDetailedSize,
+  columnstorePolicyAfter,
+  type HypertableName,
+  informationChunks,
+  informationDimensions,
+  informationJobs,
+} from './chunk-maintenance.js'
 export { collectExtras, defineExtras } from './collect.js'
 export {
   type AnyPgEnum,
