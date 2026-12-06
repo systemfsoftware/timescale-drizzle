@@ -73,9 +73,9 @@ export const statsRelation: SQL = columnstoreStats.from
 export const chunkTotalBytes: SQL<string> = detailedSize.totalBytes
 export const chunkNodeName: SQL<string | null> = detailedSize.nodeName
 export const compressionStatus: SQL<string> = columnstoreStats.compressionStatus
-export const afterCompressionBytes: SQL<string> = columnstoreStats.afterCompressionTotalBytes
+export const afterCompressionBytes: SQL<string | null> = columnstoreStats.afterCompressionTotalBytes
 
-export const policyAfter: SQL<string | null> = columnstorePolicyAfter(informationJobs.config)
+export const policyAfter: SQL<string | null> = columnstorePolicyAfter()
 
 type Equals<A, B> = (<S>() => S extends A ? 1 : 2) extends (<S>() => S extends B ? 1 : 2) ? true : false
 type ColumnData<T extends { readonly _: { readonly data: unknown; readonly notNull: boolean } }> =
@@ -87,10 +87,15 @@ export const chunkRangeStartIsDate: Equals<ColumnData<typeof informationChunks.r
 type JobId = (typeof informationJobs.jobId)['_']['data']
 export const jobIdIsNumber: Equals<JobId, number> = true
 
+export const beforeCompressionBytesNullable: Equals<
+  typeof columnstoreStats.beforeCompressionTotalBytes,
+  SQL<string | null>
+> = true
+
 export const timeIntervalIsText: Equals<ColumnData<typeof informationDimensions.timeInterval>, string | null> = true
 
 // @ts-expect-error chunk range bounds are Dates, not strings
-export const chunkRangeStartText: string = null as NonNullable<ChunkRangeStart>
+export const chunkRangeStartText: string = null as unknown as NonNullable<ChunkRangeStart>
 
 // @ts-expect-error the chunks view declares only the columns the maintenance reads
 export const noChunkSizeColumn = informationChunks.totalBytes
@@ -99,4 +104,4 @@ export const noChunkSizeColumn = informationChunks.totalBytes
 export const noJobScheduleInterval = informationJobs.scheduleInterval
 
 // @ts-expect-error the policy offset is an interval, read as text
-export const policyAfterNumber: SQL<number> = columnstorePolicyAfter(informationJobs.config)
+export const policyAfterNumber: SQL<number> = columnstorePolicyAfter()

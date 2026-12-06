@@ -523,6 +523,30 @@ The runtime query builders are TimescaleDB-only. They take typed columns and nev
 - **`first(value, time)`** and **`last(value, time)`** pick a value by a typed ordering column of the same table; a column of another table does not compile. Both return `value | null`, because an empty group has no first or last row.
 - **`timescaleInterval({ years, months, weeks, days, hours, minutes, seconds })`** builds the interval these builders take. Months and days stay separate fields because neither is a fixed duration; a string, a bare object, or a fractional whole part is refused. It is the interval input for TimescaleDB builders (bucket width today; chunk interval and policy offsets when those builders take it), not a PostgreSQL interval value.
 
+### Chunk Maintenance Catalogue
+
+A maintenance job reads the chunks it acts on through typed declarations of the TimescaleDB 2.32 catalogue, with no hand-written SQL.
+
+- **`informationChunks`**, **`informationJobs`** and **`informationDimensions`** declare `timescaledb_information.chunks`, `.jobs` and `.dimensions` as existing views, so `drizzle-kit` writes no DDL for them. Each declares only the columns maintenance reads: a chunk's schema, name, range bounds and `isCompressed`; a job's id, `procName`, `scheduled`, `config` and hypertable; a dimension's column and its `timeInterval` or `integerInterval`.
+- **`chunksDetailedSize({ schema, name })`** and **`chunkColumnstoreStats({ schema, name })`** read the set-returning `chunks_detailed_size(hypertable)` and `chunk_columnstore_stats(hypertable)`. Each returns `from`, an aliased relation to pass to `.from()` or a join, and one typed column per output. Byte counts arrive as text (`bigint`), and the columnstore counts are `null` for an uncompressed chunk. The hypertable binds as one `regclass` parameter after its identifiers are checked. The relation alias is fixed, so one query reads one hypertable's sizes or stats.
+- **`columnstorePolicyAfter()`** reads the columnstore policy's `compress_after` offset from the `informationJobs` config column, as text: an interval on a time dimension, an integer on an integer dimension. Select it from `informationJobs` and filter jobs on `procName = 'policy_compression'`.
+- TimescaleDB 2.32 exposes no public column that marks a partially compressed chunk, so maintenance cannot tell one apart, and requesting recompression is always safe.
+
+```typescript
+import { chunksDetailedSize, informationChunks } from '@systemfsoftware/timescale-drizzle'
+import { and, eq } from 'drizzle-orm'
+
+const size = chunksDetailedSize({ schema: 'public', name: 'metrics' })
+const chunks = await db
+  .select({ chunk: informationChunks.chunkName, rangeEnd: informationChunks.rangeEnd, totalBytes: size.totalBytes })
+  .from(informationChunks)
+  .innerJoin(
+    size.from,
+    and(eq(informationChunks.chunkSchema, size.chunkSchema), eq(informationChunks.chunkName, size.chunkName)),
+  )
+  .where(and(eq(informationChunks.hypertableSchema, 'public'), eq(informationChunks.hypertableName, 'metrics')))
+```
+
 The SQL these builders emit is serialized by one internal emitter module that the package does not export. The package exports no general SQL or PostgreSQL expression helpers.
 
 ## Using with drizzle-kit push

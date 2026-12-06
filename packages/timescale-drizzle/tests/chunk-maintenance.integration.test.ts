@@ -118,7 +118,7 @@ const policySelection = (db: NodePgDatabase) =>
   db.select({
     jobId: informationJobs.jobId,
     scheduled: informationJobs.scheduled,
-    after: columnstorePolicyAfter(informationJobs.config),
+    after: columnstorePolicyAfter(),
   })
     .from(informationJobs)
     .where(eq(informationJobs.procName, 'policy_compression'))
