@@ -17,7 +17,7 @@ import {
   pgExtension,
   recompressChunk,
 } from '@systemfsoftware/timescale-drizzle'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, type SQL, sql } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { integer, PgDialect, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 import { Effect } from 'effect'
@@ -90,6 +90,13 @@ const withDb = <A>(run: (db: NodePgDatabase) => Promise<A>) =>
   )
 
 const hypertableName = { schema: 'public', name: 'metrics' }
+
+const sampleA = chunkRef({ schema: 'public', name: 'chunk_a' })
+const sampleB = chunkRef({ schema: 'public', name: 'chunk_b' })
+const sampleC = chunkRef({ schema: 'public', name: 'chunk_c' })
+const quotedChunk = chunkRef({ schema: 'pub"lic', name: 'ch"unk' })
+
+const statement = (value: SQL) => dialect.sqlToQuery(value)
 
 const sizes = chunksDetailedSize(hypertableName)
 const stats = chunkColumnstoreStats(hypertableName)
@@ -278,6 +285,16 @@ Feature('Chunk maintenance catalogue declarations execute against a real server'
 
               const before = await chunkRows(db)
               const references = chunkReferences(before)
+              const rendered = {
+                mergeTwo: statement(mergeChunksConcurrently([sampleA, sampleB])),
+                mergeThree: statement(mergeChunksConcurrently([sampleA, sampleB, sampleC])),
+                compress: statement(compressChunk(sampleA)),
+                recompress: statement(recompressChunk(sampleA)),
+                cleanup: statement(chunkRewriteCleanup()),
+                pause: statement(alterJobScheduled(7, false)),
+                resume: statement(alterJobScheduled(7, true)),
+                quoted: statement(compressChunk(quotedChunk)),
+              }
 
               await db.execute(alterJobScheduled(jobId, false))
               const paused = (await columnstoreJob(db))[0]?.scheduled
@@ -311,6 +328,7 @@ Feature('Chunk maintenance catalogue declarations execute against a real server'
                 countBeforeMerge,
                 countAfterMerge,
                 compression: compression.map((row) => row.status),
+                rendered,
               }
             }),
         ),
@@ -328,6 +346,7 @@ Feature('Chunk maintenance catalogue declarations execute against a real server'
               spansTheThreeDays: mergedStart === beforeStart && mergedEnd === beforeEnd && mergedEnd > mergedStart,
               rows: [scope.seen.countBeforeMerge, scope.seen.countAfterMerge],
               compression: scope.seen.compression,
+              rendered: scope.seen.rendered,
             }).toEqual({
               paused: false,
               resumed: true,
@@ -336,6 +355,31 @@ Feature('Chunk maintenance catalogue declarations execute against a real server'
               spansTheThreeDays: true,
               rows: [3, 3],
               compression: ['Compressed'],
+              rendered: {
+                mergeTwo: {
+                  sql: 'CALL merge_chunks_concurrently($1::regclass[])',
+                  params: [['"public"."chunk_a"', '"public"."chunk_b"']],
+                },
+                mergeThree: {
+                  sql: 'CALL merge_chunks_concurrently($1::regclass[])',
+                  params: [['"public"."chunk_a"', '"public"."chunk_b"', '"public"."chunk_c"']],
+                },
+                compress: {
+                  sql: 'CALL convert_to_columnstore($1::regclass, if_not_columnstore => true)',
+                  params: ['"public"."chunk_a"'],
+                },
+                recompress: {
+                  sql: 'CALL convert_to_columnstore($1::regclass, if_not_columnstore => false, recompress => true)',
+                  params: ['"public"."chunk_a"'],
+                },
+                cleanup: { sql: 'CALL _timescaledb_functions.chunk_rewrite_cleanup()', params: [] },
+                pause: { sql: 'SELECT alter_job($1::integer, scheduled => $2::boolean)', params: [7, false] },
+                resume: { sql: 'SELECT alter_job($1::integer, scheduled => $2::boolean)', params: [7, true] },
+                quoted: {
+                  sql: 'CALL convert_to_columnstore($1::regclass, if_not_columnstore => true)',
+                  params: ['"pub""lic"."ch""unk"'],
+                },
+              },
             })
           },
         ),
