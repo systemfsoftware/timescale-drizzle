@@ -1,4 +1,4 @@
-import { type SQL, sql, type SQLWrapper } from 'drizzle-orm'
+import { type SQL, sql } from 'drizzle-orm'
 import { bigint, boolean, integer, interval, jsonb, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
 import { assertIdentifier, bindRegclass, bindRegclassArray, qualify, quoteIdent } from './emitter.js'
 
@@ -74,14 +74,14 @@ export function chunkColumnstoreStats(hypertable: HypertableName): {
   readonly chunkSchema: SQL<string>
   readonly chunkName: SQL<string>
   readonly compressionStatus: SQL<string>
-  readonly beforeCompressionTableBytes: SQL<string>
-  readonly beforeCompressionIndexBytes: SQL<string>
-  readonly beforeCompressionToastBytes: SQL<string>
-  readonly beforeCompressionTotalBytes: SQL<string>
-  readonly afterCompressionTableBytes: SQL<string>
-  readonly afterCompressionIndexBytes: SQL<string>
-  readonly afterCompressionToastBytes: SQL<string>
-  readonly afterCompressionTotalBytes: SQL<string>
+  readonly beforeCompressionTableBytes: SQL<string | null>
+  readonly beforeCompressionIndexBytes: SQL<string | null>
+  readonly beforeCompressionToastBytes: SQL<string | null>
+  readonly beforeCompressionTotalBytes: SQL<string | null>
+  readonly afterCompressionTableBytes: SQL<string | null>
+  readonly afterCompressionIndexBytes: SQL<string | null>
+  readonly afterCompressionToastBytes: SQL<string | null>
+  readonly afterCompressionTotalBytes: SQL<string | null>
   readonly nodeName: SQL<string | null>
 } {
   const relation = 'chunk_columnstore_stats'
@@ -90,20 +90,20 @@ export function chunkColumnstoreStats(hypertable: HypertableName): {
     chunkSchema: qualifiedColumn(relation, 'chunk_schema'),
     chunkName: qualifiedColumn(relation, 'chunk_name'),
     compressionStatus: qualifiedColumn(relation, 'compression_status'),
-    beforeCompressionTableBytes: qualifiedColumn(relation, 'before_compression_table_bytes'),
-    beforeCompressionIndexBytes: qualifiedColumn(relation, 'before_compression_index_bytes'),
-    beforeCompressionToastBytes: qualifiedColumn(relation, 'before_compression_toast_bytes'),
-    beforeCompressionTotalBytes: qualifiedColumn(relation, 'before_compression_total_bytes'),
-    afterCompressionTableBytes: qualifiedColumn(relation, 'after_compression_table_bytes'),
-    afterCompressionIndexBytes: qualifiedColumn(relation, 'after_compression_index_bytes'),
-    afterCompressionToastBytes: qualifiedColumn(relation, 'after_compression_toast_bytes'),
-    afterCompressionTotalBytes: qualifiedColumn(relation, 'after_compression_total_bytes'),
+    beforeCompressionTableBytes: qualifiedColumn<string | null>(relation, 'before_compression_table_bytes'),
+    beforeCompressionIndexBytes: qualifiedColumn<string | null>(relation, 'before_compression_index_bytes'),
+    beforeCompressionToastBytes: qualifiedColumn<string | null>(relation, 'before_compression_toast_bytes'),
+    beforeCompressionTotalBytes: qualifiedColumn<string | null>(relation, 'before_compression_total_bytes'),
+    afterCompressionTableBytes: qualifiedColumn<string | null>(relation, 'after_compression_table_bytes'),
+    afterCompressionIndexBytes: qualifiedColumn<string | null>(relation, 'after_compression_index_bytes'),
+    afterCompressionToastBytes: qualifiedColumn<string | null>(relation, 'after_compression_toast_bytes'),
+    afterCompressionTotalBytes: qualifiedColumn<string | null>(relation, 'after_compression_total_bytes'),
     nodeName: qualifiedColumn<string | null>(relation, 'node_name'),
   }
 }
 
-export function columnstorePolicyAfter(config: SQLWrapper): SQL<string | null> {
-  return sql<string | null>`(${config} ->> 'compress_after')::interval`
+export function columnstorePolicyAfter(): SQL<string | null> {
+  return sql<string | null>`${informationJobs.config} ->> 'compress_after'`
 }
 
 export function chunkRef(chunk: { readonly schema: string; readonly name: string }): ChunkRef {
