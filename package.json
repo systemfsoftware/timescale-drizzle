@@ -19,7 +19,7 @@
     "@commitlint/config-conventional": "^21.3.0",
     "@commitlint/types": "^21.3.0",
     "@effect/tsgo": "^0.74.4",
-    "dprint": "^0.65.0",
+    "dprint": "^0.66.1",
     "oxlint": "~1.96.0",
     "oxlint-tsgolint": "7.0.2009"
   }
