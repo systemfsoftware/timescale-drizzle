@@ -43,17 +43,18 @@ const UNIT_MS: Record<string, number> = {
   year: 365 * 86_400_000,
 }
 
+const UPPER_UNIT_MS: Record<string, number> = { ...UNIT_MS, month: 31 * 86_400_000, year: 366 * 86_400_000 }
 const INTERVAL_PART = /(\d+(?:\.\d+)?)\s+([a-z]+)/gi
 const INTERVAL_FORM = /^\s*(?:\d+(?:\.\d+)?\s+[a-z]+\s*)+$/i
 
-export function intervalMilliseconds(interval: string): number {
+export function intervalMilliseconds(interval: string, bound: 'average' | 'upper' = 'average'): number {
   if (!INTERVAL_FORM.test(interval)) throw new PgExtrasError(`Cannot read interval "${interval}"`)
   let total = 0
   for (const part of interval.matchAll(INTERVAL_PART)) {
     const word = part[2]!.toLowerCase()
     const unitName = Object.hasOwn(UNIT_MS, word) ? word : word.replace(/s$/, '')
     if (!Object.hasOwn(UNIT_MS, unitName)) throw new PgExtrasError(`Cannot read interval "${interval}"`)
-    total += Number(part[1]) * UNIT_MS[unitName]!
+    total += Number(part[1]) * (bound === 'upper' ? UPPER_UNIT_MS : UNIT_MS)[unitName]!
   }
   if (!Number.isFinite(total) || !(total > 0)) throw new PgExtrasError(`Cannot read interval "${interval}"`)
   return total
