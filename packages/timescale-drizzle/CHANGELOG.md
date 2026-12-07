@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.14.0
+
+A hypertable is read through a time bound, so one query cannot plan every chunk.
+
+- `hypertable()` returns a declaration that is not a Drizzle table, so `db.select().from(hypertable)` does not compile. Its `table` and the aggregate's `view` properties are gone.
+- `hypertable.within({ gte, lt })` returns a Drizzle subquery that filters `time >= gte AND time < lt`, with each Date bound written into the SQL as a literal typed to the time column.
+- `hypertable.latest(db, { where, maxLookbackChunks, until })` finds the newest row with probes that widen from the chunk interval, and returns `{ found, row }` or `{ found: false, searchedFrom }`.
+- `hypertable.unsafeUnbounded()` returns the plain table for migrations and admin code.
+- `latest` without `where` reads the whole lookback in one query. `maxLookbackChunks` is at most 100,000, and an interval below 1 ms is refused.
+- `hypertableRelation` and `continuousAggregateView` are exported from the package root.
+- `hypertable.insert(db, values)`, `hypertable.update(db)` and `hypertable.delete(db)` write through the table, so application code needs no Drizzle table.
+- `@systemfsoftware/timescale-drizzle/drizzle-kit` exports `hypertableTable(hypertable)`, for a drizzle-kit schema file that exports the table.
+- `continuousAggregate(view, { bucketColumn })` adds the same `within` and `unsafeUnbounded` to an aggregate. `bucketColumn` must be a date or timestamp column.
+
+Breaking: read `hypertable.table` and `aggregate.view` through your own Drizzle table and view.
+
+`timescale-drizzle check` fails when a hypertable keeps too many chunks.
+
+- The chunk count is `(ceil(span / chunkTimeInterval) + 1 + compressed) × numberPartitions`. The `+ 1` is the live chunk. `compressed` repeats the chunks older than the columnstore `after` interval, or all of them when a columnstore has no `after`, because each compressed chunk is a second relation. A month counts as 31 days and a year as 366 in the span, and as 30 and 365 in the chunk interval, so the estimate never undercounts. The limit is 500, set with `--max-chunks`.
+- A hypertable with no `retention` fails unless it declares `retention: 'unbounded'`.
+- A continuous aggregate is checked the same way, with its `chunkInterval` and `retention`. A continuous aggregate with no `retention` is reported as a note, not a failure, since permanent rollups are normal. It has no `'unbounded'` option.
+- `expectedHistory` on an unbounded hypertable lets `check` count its chunks over that span.
+
+devDependency-only bump: `dprint` 0.65.0 → 0.66.1 and `tsdown` (formatter and bundler dev tooling). No published package change.
+
+devDependency-only bump: `@effect/tsgo`, `oxlint`, `@effect/platform-node` and `effect` (dev tooling). No published package change.
+
 ## 0.13.0
 
 The chunk maintenance builders can read the TimescaleDB catalogue they act on, so a job lists, sizes and inspects a hypertable's chunks without hand-written TimescaleDB SQL.
