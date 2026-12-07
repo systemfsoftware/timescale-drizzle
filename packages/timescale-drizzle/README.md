@@ -571,7 +571,58 @@ FROM metrics GROUP BY bucket, device_id`,
 
 ## Structured Query Builders
 
-`timeBucket(interval, column, { origin })` renders `time_bucket(interval '<n> <unit>', <column>, <origin>)`. The origin is a typed `timestamptz` literal, so the three-argument call binds to the five-parameter `time_bucket(interval, timestamptz, timezone text, origin, offset)` function through its `origin` argument. An untyped literal instead binds the `timezone text` argument and fails with `time zone "..." not recognized`. A `timestamp` or `date` column with an origin therefore resolves to the `timestamptz` overload and returns `timestamptz` buckets anchored at UTC; in a non-UTC session a one-day bucket on a `date` column can land on the previous local day. Deriving the origin literal's type from the column's SQL type is tracked separately.
+The runtime query builders are TimescaleDB-only. They take typed columns and never SQL text, and every runtime value binds as a query parameter.
+
+- **`timeBucket(timescaleInterval({ minutes: 5 }), column, { origin })`** renders `time_bucket($1::interval, <column>[, $2::timestamptz])`. It accepts only `timestamptz`, `timestamp` and `date` columns, and returns the bucket as `Date` (`Date | null` for a nullable column) because node-postgres parses every temporal bucket as a date. The typed origin bind selects the `time_bucket(interval, timestamptz, origin timestamptz)` overload instead of the `timezone text` one an untyped bind would match, so a `timestamp` or `date` column with an origin returns `timestamptz` buckets anchored at UTC.
+- **`first(value, time)`** and **`last(value, time)`** pick a value by a typed ordering column of the same table; a column of another table does not compile. Both return `value | null`, because an empty group has no first or last row.
+- **`timescaleInterval({ years, months, weeks, days, hours, minutes, seconds })`** builds the interval these builders take. Months and days stay separate fields because neither is a fixed duration; a string, a bare object, or a fractional whole part is refused. It is the interval input for TimescaleDB builders (bucket width today; chunk interval and policy offsets when those builders take it), not a PostgreSQL interval value.
+
+### Chunk Maintenance Catalogue
+
+A maintenance job reads the chunks it acts on through typed declarations of the TimescaleDB 2.32 catalogue, with no hand-written SQL.
+
+- **`informationChunks`**, **`informationJobs`** and **`informationDimensions`** declare `timescaledb_information.chunks`, `.jobs` and `.dimensions` as existing views, so `drizzle-kit` writes no DDL for them. Each declares only the columns maintenance reads: a chunk's schema, name, range bounds and `isCompressed`; a job's id, `procName`, `scheduled`, `config` and hypertable; a dimension's column and its `timeInterval` or `integerInterval`.
+- **`chunksDetailedSize({ schema, name })`** and **`chunkColumnstoreStats({ schema, name })`** read the set-returning `chunks_detailed_size(hypertable)` and `chunk_columnstore_stats(hypertable)`. Each returns `from`, an aliased relation to pass to `.from()` or a join, and one typed column per output. Byte counts arrive as text (`bigint`), and the columnstore counts are `null` for an uncompressed chunk. The hypertable binds as one `regclass` parameter after its identifiers are checked. The relation alias is fixed, so one query reads one hypertable's sizes or stats.
+- **`columnstorePolicyAfter()`** reads the columnstore policy's `compress_after` offset from the `informationJobs` config column, as text: an interval on a time dimension, an integer on an integer dimension. Select it from `informationJobs` and filter jobs on `procName = 'policy_compression'`.
+- TimescaleDB 2.32 exposes no public column that marks a partially compressed chunk, so maintenance cannot tell one apart, and requesting recompression is always safe.
+
+```typescript
+import { chunksDetailedSize, informationChunks } from '@systemfsoftware/timescale-drizzle'
+import { and, eq } from 'drizzle-orm'
+
+const size = chunksDetailedSize({ schema: 'public', name: 'metrics' })
+const chunks = await db
+  .select({ chunk: informationChunks.chunkName, rangeEnd: informationChunks.rangeEnd, totalBytes: size.totalBytes })
+  .from(informationChunks)
+  .innerJoin(
+    size.from,
+    and(eq(informationChunks.chunkSchema, size.chunkSchema), eq(informationChunks.chunkName, size.chunkName)),
+  )
+  .where(and(eq(informationChunks.hypertableSchema, 'public'), eq(informationChunks.hypertableName, 'metrics')))
+```
+
+### Chunk Maintenance Procedures
+
+A maintenance job issues TimescaleDB's chunk procedures through typed builders. The merge, compress and recompress builders take chunk references from `chunkRef({ schema, name })`, never table names or bare strings, and bind each chunk as a `regclass` parameter after its identifiers are checked.
+
+- **`mergeChunksConcurrently([a, b, ...])`** renders `CALL merge_chunks_concurrently(...)` over two or more chunks of one hypertable.
+- **`compressChunk(chunk)`** renders `CALL convert_to_columnstore(chunk, if_not_columnstore => true)`.
+- **`recompressChunk(chunk)`** renders `CALL convert_to_columnstore(chunk, if_not_columnstore => false, recompress => true)`.
+- **`chunkRewriteCleanup()`** renders `CALL _timescaledb_functions.chunk_rewrite_cleanup()`. It calls TimescaleDB's internal schema, which may change between versions.
+- **`alterJobScheduled(jobId, scheduled)`** pauses or resumes a background job through `alter_job`.
+
+The merge and both columnstore procedures commit internally, so run them with `db.execute(...)` outside a transaction block. Inside `db.transaction(...)` they fail at run time.
+
+```typescript
+import { chunkRef, compressChunk, mergeChunksConcurrently } from '@systemfsoftware/timescale-drizzle'
+
+const a = chunkRef({ schema: '_timescaledb_internal', name: '_hyper_1_1_chunk' })
+const b = chunkRef({ schema: '_timescaledb_internal', name: '_hyper_1_2_chunk' })
+await db.execute(mergeChunksConcurrently([a, b]))
+await db.execute(compressChunk(a))
+```
+
+The SQL these builders emit is serialized by one internal emitter module that the package does not export. The package exports no general SQL or PostgreSQL expression helpers.
 
 ## Using with drizzle-kit push
 

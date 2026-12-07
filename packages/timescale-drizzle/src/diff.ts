@@ -1,3 +1,4 @@
+import { quoteIdent, quoteLiteral } from './emitter.js'
 import { PgExtrasError } from './errors.js'
 import { grantChanges, grantSql } from './grant.js'
 import {
@@ -7,7 +8,6 @@ import {
   detachPartitionSql,
   dropPartitionSql,
 } from './partition-sql.js'
-import { quoteIdent, quoteLiteral } from './quote.js'
 import type {
   CommentSnapshot,
   ContinuousAggregateSnapshot,

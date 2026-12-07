@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.13.0
+
+The chunk maintenance builders can read the TimescaleDB catalogue they act on, so a job lists, sizes and inspects a hypertable's chunks without hand-written TimescaleDB SQL.
+
+- `informationChunks`, `informationJobs` and `informationDimensions` declare `timescaledb_information.chunks`, `.jobs` and `.dimensions` as existing Drizzle views (drizzle-kit generates no DDL for them), typed for TimescaleDB 2.32. A hypertable's chunks are read with their schema, name, range bounds and columnstore flag, its columnstore policy with its job id and config, and its time dimension distinguished from an integer one.
+- `chunksDetailedSize({ schema, name })` and `chunkColumnstoreStats({ schema, name })` read the set-returning `chunks_detailed_size(hypertable)` and `chunk_columnstore_stats(hypertable)` functions. Each returns `from`, an aliased SQL relation Drizzle accepts in `from` and joins, plus one typed column per function output, so every chunk's size (compressed data included) and columnstore state arrive in one query. The columnstore byte counts are `null` for an uncompressed chunk.
+- `columnstorePolicyAfter()` reads the columnstore policy's `compress_after` offset as text: an interval such as `7 days` on a time dimension, or an integer on an integer dimension. It reads the `informationJobs` config column itself, so select it from `informationJobs` and filter the jobs on `procName = 'policy_compression'`, since other jobs carry no `compress_after`.
+- The hypertable argument binds as one quoted `regclass` parameter in both functions. TimescaleDB 2.32 exposes no public column showing a partially compressed chunk, so recompression is always safe to request.
+
+The chunk maintenance builders can now run the TimescaleDB procedures a maintenance job calls, so merging, compressing, recompressing, cleaning up and pausing a policy need no hand-written TimescaleDB SQL.
+
+- `chunkRef({ schema, name })` brands a chunk's quoted, qualified name. A bare string does not compile, and every procedure binds the reference as one text parameter cast to `regclass`.
+- `mergeChunksConcurrently([...])` takes a tuple of two or more chunk references and renders `CALL merge_chunks_concurrently($1::regclass[])` with one array parameter, so the text is the same for any list length. TimescaleDB runs it in its own transactions: call it outside a transaction block.
+- `compressChunk(chunk)` and `recompressChunk(chunk)` render `convert_to_columnstore` with its `if_not_columnstore` and `recompress` arguments, the 2.18+ columnstore API; deprecated procedure names are not rendered.
+- `chunkRewriteCleanup()` clears state from an interrupted chunk rewrite through TimescaleDB's internal `_timescaledb_functions` schema.
+- `alterJobScheduled(jobId, scheduled)` renders `SELECT alter_job($1::integer, scheduled => $2::boolean)` to pause and resume a policy job.
+
+`engines.node` is now `^22.12.0 || ^24.0.0 || >=26.0.0`. Node.js 20, 21, 23 and 25, and Node.js 22.0 through 22.11, are no longer listed as supported.
+
+The runtime query surface is TimescaleDB-only, and every runtime value binds as a parameter.
+
+- `timeBucket(timescaleInterval({ minutes: 5 }), column, { origin })`, `first(value, time)` and `last(value, time)` remain. `timeBucket` accepts only `timestamptz`, `timestamp` and `date` columns and returns the bucket as `Date` (nullable for a nullable column); with `origin` PostgreSQL selects the timestamptz overload, which the `Date` result already reflects. `first` and `last` return the column's value type and require both columns to come from the same table.
+- `timescaleInterval({ years, months, weeks, days, hours, minutes, seconds })` builds the branded interval input TimescaleDB builders take (bucket width today; chunk interval and policy offsets when those builders migrate to it). It is not a PostgreSQL interval value.
+- Intervals and bucket origins bind as parameters (`$n::interval`, `$n::timestamptz`) instead of being inlined as literals. SQL serialization lives in one internal emitter module that is not exported.
+- The general-purpose expression surface is removed from the public API: `greatest`, `least`, `coalesce`, `concat`, `concatWs`, `jsonbBuildObject`, `jsonbGet`, `jsonbText`, `jsonbArrayElements`, `jsonbArrayElementsText`, `interval`, `now`, `addInterval`, `subInterval`, `makeInterval`, `isDistinctFrom`, `epochSeconds`, `epochMs`, `rowNumber`, `rowKey`, `excluded`, `onConflictUpdateChanged`, `filterWhere`, `generateTimestampSeries`, `trueCondition`, `SqlInput`, `SqlData`, `InferSqlType`, `timeInterval`, `TimeInterval`, `TimeIntervalUnit` and `IntervalLiteralUnit`.
+
 ## 0.12.0
 
 Add a runtime query-expression surface, re-exported from the package root, so consumers compose typed SQL fragments instead of raw `sql` templates: `greatest`, `least`, `coalesce`, `concat`, `concatWs`, `jsonbBuildObject` / `jsonbGet` / `jsonbText` / `jsonbArrayElements(Text)`, `interval`, `now`, `addInterval` / `subInterval`, `makeInterval`, `isDistinctFrom` (scalar and row tuple), `epochSeconds` / `epochMs`, `rowNumber`, `rowKey`, `excluded`, and `onConflictUpdateChanged`. The module's only external imports are `drizzle-orm` and `drizzle-orm/pg-core`, with no Node built-ins and no DDL or migration modules.

@@ -1,5 +1,5 @@
+import { qualify, quoteIdent, quoteLiteral } from './emitter.js'
 import { PgExtrasError } from './errors.js'
-import { qualify, quoteIdent, quoteLiteral } from './quote.js'
 import type {
   ContinuousAggregateSnapshot,
   HypertableColumnstorePolicySnapshot,

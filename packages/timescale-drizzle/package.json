@@ -1,6 +1,6 @@
 {
   "name": "@systemfsoftware/timescale-drizzle",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Declare Postgres functions, triggers, extensions, partitioned tables, comments, and TimescaleDB hypertables next to a Drizzle schema and generate SQL migrations.",
   "type": "module",
   "license": "Apache-2.0",
@@ -87,7 +87,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@effect/platform-node": "^4.1.5",
+    "@effect/platform-node": "^4.1.7",
     "@systemfsoftware/effect-gherkin-spec": "^8.3.2",
     "@systemfsoftware/effect-microsandbox": "^6.1.0",
     "@systemfsoftware/effect-readiness": "^1.1.4",
@@ -97,11 +97,11 @@
     "@types/pg": "^8.15.6",
     "drizzle-kit": "1.0.0-rc.6",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "^4.1.5",
+    "effect": "^4.1.7",
     "pg": "^8.16.3",
     "publint": "^0.3.25",
-    "tsdown": "^0.23.7",
+    "tsdown": "^0.23.8",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
