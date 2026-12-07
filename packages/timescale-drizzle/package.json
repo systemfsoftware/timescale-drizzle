@@ -77,7 +77,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@effect/platform-node": "^4.1.7",
+    "@effect/platform-node": "^4.2.0",
     "@systemfsoftware/effect-gherkin-spec": "^8.3.2",
     "@systemfsoftware/effect-microsandbox": "^6.1.0",
     "@systemfsoftware/effect-readiness": "^1.1.4",
@@ -87,7 +87,7 @@
     "@types/pg": "^8.15.6",
     "drizzle-kit": "1.0.0-rc.6",
     "drizzle-orm": "1.0.0-rc.6",
-    "effect": "^4.1.7",
+    "effect": "^4.2.0",
     "pg": "^8.16.3",
     "publint": "^0.3.25",
     "tsdown": "^0.23.7",
