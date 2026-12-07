@@ -458,6 +458,60 @@ export const metricsHypertable = hypertable(metrics, {
 - If a later `drizzle-kit` migration drops and recreates the parent table, the hypertable is dropped with it and must be repaired manually because `_pg-extras.json` already records the table as partitioned.
 - Passing `{ name, schema }` skips `NOT NULL`, column type, and unique-index checks.
 
+### Reading a hypertable
+
+A query that names no time range makes Postgres plan every chunk, and it takes a lock on each chunk and each of its indexes. With a few thousand chunks, one `ORDER BY time DESC LIMIT 1` exhausts `max_locks_per_transaction` (SQLSTATE 53200), even though the executor stops after the first chunk. So `hypertable()` returns a declaration that is not a Drizzle table. `db.select().from(metricsHypertable)` does not compile; read it through one of these.
+
+```ts
+const window = metricsHypertable.within({ gte: start, lt: end })
+const rows = await db
+  .select({ value: window.value })
+  .from(window)
+  .where(eq(window.deviceId, deviceId))
+
+const newest = await metricsHypertable.latest(db, {
+  where: (w) => eq(w.deviceId, deviceId),
+  maxLookbackChunks: 64,
+})
+if (newest.found) resumeFrom(newest.row.time)
+else startAt(newest.searchedFrom)
+```
+
+- `within({ gte, lt })` returns a Drizzle subquery that filters `time >= gte AND time < lt`, with the bounds written into it, so the planner excludes chunks outside the window. A `Date` bound is written into the SQL as a literal typed to the time column (`timestamptz`, a UTC `timestamp`, or `date`), not a `$n` parameter, so chunk exclusion happens at plan time even in a prepared statement that has switched to a generic plan. A column, table or subquery is refused as a bound, since `time >= time` bounds nothing. It is a subquery rather than a pre-filtered builder because chaining `.where()` on a builder replaces the earlier `where`, and a caller could erase the bound without noticing. Pass `{ as: 'name' }` to alias it when you join two windows of one table.
+- `latest(db, { where, maxLookbackChunks, until })` finds the newest row with bounded probes. The first covers two chunk intervals ending at `until` (default: one minute past now, for clock skew; pass `until` when rows are dated in the future); each later one reaches four times further back, up to `maxLookbackChunks` intervals in total (default 64, at most 100,000). A chunk interval below 1 ms is refused. Without `where`, the whole lookback is one bounded query instead of probes. With a 14-day `chunkTimeInterval` and `maxLookbackChunks: 64`, the probes are 28, 112 and 448 days wide, then a fourth covers the remaining 308 days to reach 896 days (14 × 64). A steady-state ingester finds its row on the first probe and locks one to three chunks. It returns `{ found: true, row }`, or `{ found: false, searchedFrom }` when nothing is that recent, so a missing row is never confused with an old one. Probe widths come from `chunkTimeInterval` (7 days when unset), with a month counted as 30 days and a year as 365; they size the probes and never decide which rows match. `hypertableRelation` and `continuousAggregateView` return the relation a declaration names.
+- `unsafeUnbounded()` returns the plain Drizzle table, for migrations, backfills and admin scripts. Its name is the point: an app can ban the call with a lint rule.
+
+The compiler can only guard what the app imports. Keep the Drizzle table in a schema module that drizzle-kit reads, and import only the hypertable from application code; `latest` is for occasional resume points, and a cursor read on every write belongs in a plain table you update on insert.
+
+A continuous aggregate is a hypertable underneath, so an unbounded read of it locks every chunk of its materialization. Pass `bucketColumn` when you declare it over a view and read it the same way:
+
+```ts
+export const metricsHourlyAggregate = continuousAggregate(metricsHourly, { bucketColumn: 'bucket', query: '...' })
+
+const window = metricsHourlyAggregate.within({ gte: start, lt: end })
+```
+
+An aggregate declared without `bucketColumn`, or by name, has no `within`.
+
+A later `drizzle-kit generate` still diffs your tables and reports no schema changes. `_pg-extras.json` from 0.4.0 still loads. Hypertable keys are added the next time a migration is written.
+
+### Writing a hypertable without its table
+
+`hypertable.insert(db, values)`, `hypertable.update(db)` and `hypertable.delete(db)` write through the same table the reads use, so application code never imports the Drizzle table. Keep the table out of the application schema module, and point drizzle-kit at a separate file that re-exports it:
+
+```ts
+// schema/metrics.ts (application code exports the hypertable only)
+export const metricsHypertable = hypertable(metricsTable, { timeColumn: 'time', chunkTimeInterval: '1 day' })
+
+// schema/metrics.drizzle-kit.ts (drizzle.config points here)
+import { hypertableTable } from '@systemfsoftware/timescale-drizzle/drizzle-kit'
+import { metricsHypertable } from './metrics'
+
+export const metrics = hypertableTable(metricsHypertable)
+```
+
+Writes go through the hypertable: `await metricsHypertable.insert(db, { time, symbol, v })`.
+
 ### Server Settings for Background Jobs
 
 Every policy above runs as a TimescaleDB background job, and each running job takes one of Postgres's background worker slots (`max_worker_processes`, 8 by default). The TimescaleDB launcher, one scheduler per database and parallel query workers draw from the same slots. A job that finds none free is recorded in `timescaledb_information.job_history` as `failed to start`, not as an error, so an undersized pool stops every policy without a failing statement.

@@ -45,6 +45,16 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./drizzle-kit": {
+      "import": {
+        "types": "./dist/drizzle-kit.d.ts",
+        "default": "./dist/drizzle-kit.js"
+      },
+      "require": {
+        "types": "./dist/drizzle-kit.d.cts",
+        "default": "./dist/drizzle-kit.cjs"
+      }
     }
   },
   "files": [
@@ -93,5 +103,12 @@
     "tsdown": "^0.23.8",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
+  },
+  "typesVersions": {
+    "*": {
+      "drizzle-kit": [
+        "dist/drizzle-kit.d.ts"
+      ]
+    }
   }
 }
