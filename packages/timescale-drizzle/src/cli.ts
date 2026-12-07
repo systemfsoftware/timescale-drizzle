@@ -1,4 +1,12 @@
 import { pathToFileURL } from 'node:url'
+import {
+  blocking,
+  chunkCountFindings,
+  continuousAggregateChunks,
+  DEFAULT_MAX_CHUNKS,
+  describeFinding,
+  hypertableChunks,
+} from './chunk-count.js'
 import { PgExtrasError } from './errors.js'
 import { generate, pendingStatements } from './generate.js'
 import { loadProject } from './load.js'
@@ -6,6 +14,7 @@ import { loadProject } from './load.js'
 type CliOptions = {
   config?: string
   name?: string
+  maxChunks?: number
   help?: boolean
 }
 
@@ -17,7 +26,7 @@ export async function run(argv: readonly string[]): Promise<number> {
   }
   let options: CliOptions
   try {
-    options = parseArgs(rest)
+    options = parseArgs(command, rest)
   } catch (error) {
     return fail(error)
   }
@@ -56,17 +65,29 @@ async function generateCommand(options: CliOptions): Promise<number> {
 
 async function checkCommand(options: CliOptions): Promise<number> {
   const project = await loadProject(process.cwd(), options.config)
-  const pending = pendingStatements(project.extras, project.out, project.casing)
-  if (pending.length === 0) {
-    console.log('pg extras are up to date')
-    return 0
+  const findings = chunkCountFindings(
+    [
+      ...project.extras.hypertables.map(hypertableChunks),
+      ...project.extras.continuousAggregates.map(continuousAggregateChunks),
+    ],
+    options.maxChunks ?? DEFAULT_MAX_CHUNKS,
+  )
+  for (const finding of findings) {
+    const line = describeFinding(finding)
+    if (blocking(finding)) console.error(line)
+    else console.log(`note: ${line}`)
   }
-  console.error('Definitions changed and have no migration yet:')
-  console.error(pending.join('\n\n'))
-  return 1
+  const pending = pendingStatements(project.extras, project.out, project.casing)
+  if (pending.length > 0) {
+    console.error('Definitions changed and have no migration yet:')
+    console.error(pending.join('\n\n'))
+  }
+  if (pending.length > 0 || findings.some(blocking)) return 1
+  console.log('pg extras are up to date')
+  return 0
 }
 
-function parseArgs(args: readonly string[]): CliOptions {
+function parseArgs(command: string, args: readonly string[]): CliOptions {
   const options: CliOptions = {}
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
@@ -84,6 +105,13 @@ function parseArgs(args: readonly string[]): CliOptions {
       const value = args[++i]
       if (!value) throw new PgExtrasError('--name needs a migration name')
       options.name = value
+      continue
+    }
+    if (arg === '--max-chunks') {
+      if (command !== 'check') throw new PgExtrasError(`--max-chunks applies only to check, not ${command}`)
+      const value = Number(args[++i])
+      if (!Number.isInteger(value) || value < 1) throw new PgExtrasError('--max-chunks needs a positive whole number')
+      options.maxChunks = value
       continue
     }
     throw new PgExtrasError(`Unknown option ${arg}`)
@@ -104,10 +132,11 @@ function printHelp(): void {
   console.log(`timescale-drizzle ${commandList()}
 
   generate   Write a drizzle-kit migration for functions, triggers, comments, extensions, partitions, and hypertables that changed
-  check      Exit 1 when those definitions changed and no migration was written
+  check      Exit 1 when those definitions changed and no migration was written, or a hypertable keeps too many chunks or declares no retention
 
   --config, -c <file>   drizzle config. Defaults to drizzle.config.ts
   --name <name>         migration name. Defaults to pg_extras
+  --max-chunks <n>      check: most chunks a hypertable may keep. Defaults to 500
 `)
 }
 
